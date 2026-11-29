@@ -78,7 +78,7 @@ def test_el_catalogo_nombra_todos_los_servidores_con_su_descripcion_y_ningun_nom
     nombres = [n for x in lineas if " | sin activar: " in x
                for n in re.sub(r" \(\+\d+ más.*$", "", x.split(" | sin activar: ", 1)[1]).split(", ")]
     assert len(nombres) > 150 and len(nombres) == len(set(nombres))
-    assert len(texto) < 6000 + 2500  # el tope es de los nombres; las líneas de servidor van siempre
+    assert len(texto) < 6000 + 3000  # el tope es de los nombres; las líneas de servidor (9, con sus descripciones) van siempre
     # el tope se reparte: territorio (el último en orden alfabético de los grandes) tiene nombres, y uno
     # de cada fuente antes que el segundo de otra (el catastro de Bogotá y el POT se ven)
     territorio = next(x for x in lineas if x.startswith("  - tn_territorio ("))

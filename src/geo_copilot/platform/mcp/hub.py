@@ -256,9 +256,8 @@ class McpHub:
             f"instrucciones:] {(tool.description or tool.name).strip()}{pista}"
         )
         if getattr(cfg, "siempre_visible", False) and cfg.description:
-            # Qué datos tiene, en la misma herramienta que se elige: `sql_query` decía solo «ejecuta un
-            # SELECT» y, junto a herramientas de «educación» de un catálogo remoto, el agente concluía que
-            # no tenía las sedes educativas que esta fuente sí tiene (navegador, 2026-11-02).
+            # Qué datos tiene, en la herramienta que se elige: con solo «ejecuta un SELECT» el agente creía
+            # no tener las sedes educativas que esta fuente sí tiene (navegador, 2026-11-02).
             desc = f"[Qué contiene «{cfg.id}», según su administrador: {cfg.description.strip()}] {desc}"
         desc += pista_de_paginas(cfg, est)
         esquema = tool.inputSchema if isinstance(tool.inputSchema, dict) else {}
