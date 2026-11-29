@@ -53,8 +53,7 @@ UMBRAL_BUSQUEDA = 0.01
 MAX_CANDIDATOS = 10
 #: De dónde sale el dato, como hecho en cada respuesta. Auditoría en navegador 2026-11-03: sin él, el
 #: agente llamó «límite oficial» a un límite de OSM (los servicios de datos oficiales sí dicen su fuente).
-FUENTE = ("OpenStreetMap vía Nominatim: cartografía colaborativa, NO de una entidad oficial; un límite "
-          "oficial es el de la entidad cartográfica o estadística del país (en Colombia, el MGN del DANE)")
+FUENTE = "OpenStreetMap vía Nominatim: cartografía colaborativa, NO de una entidad oficial"
 LICENCIA = "ODbL 1.0 — © colaboradores de OpenStreetMap"
 
 SCOPES = {"lugares_buscar": "lugares:read", "lugares_limite": "lugares:read"}
@@ -160,7 +159,8 @@ def _area_km2(geom: dict) -> float | None:
                 "candidato por sus hechos y pide su límite con `lugares_limite(ref)`. Para una división "
                 "administrativa nómbrala con su tipo y su ciudad («Localidad Teusaquillo, Bogotá», «Comuna 14, "
                 "Medellín»): solo «Teusaquillo» devuelve una UPZ y una agrupación parcial, no la localidad. "
-                "`codigo_pais` (ISO, p. ej. «co») acota la búsqueda a un país.",
+                "`codigo_pais` (ISO, p. ej. «co») acota la búsqueda a un país. Fuente: OpenStreetMap (Nominatim), "
+                "cartografía colaborativa, no de una entidad oficial.",
     annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True),
     meta=geo_meta(inputs={}, outputs=[], cost="low"),
     structured_output=True,
@@ -210,7 +210,8 @@ def _division_que_lo_contiene(x: dict) -> str | None:
 @mcp.tool(
     description="El límite (polígono) de un lugar elegido de `lugares_buscar`, por su `ref` (p. ej. «R10687625»), "
                 "como capa en EPSG:4326, con su área. Con esa capa otras herramientas operan sobre el lugar "
-                "(NDVI, recortes, conteos). Si el lugar es solo un punto, devuelve el punto y lo dice.",
+                "(NDVI, recortes, conteos). Si el lugar es solo un punto, devuelve el punto y lo dice. Fuente: "
+                "OpenStreetMap (Nominatim), cartografía colaborativa, no de una entidad oficial.",
     annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True),
     meta=geo_meta(inputs={}, outputs=["feature_collection"], cost="low"),
     structured_output=True,
@@ -241,7 +242,8 @@ def lugares_limite(ref: str) -> dict[str, Any]:
             hechos["aviso"] = (f"este límite es «{nombre}», una PARTE de «{division}» (que la contiene), no "
                                f"«{division}»: no lo nombres «{division}». Si se pidió «{division}», búscala "
                                "con lugares_buscar por ese nombre (y su ciudad) y usa SU límite")
-        # la fuente va delante de los demás hechos: el resultado llega recortado a quien juzga
+        # la fuente va justo tras el aviso (si lo hay) y delante de los demás hechos: el resultado llega
+        # recortado a quien juzga
         hechos.update({"fuente": FUENTE, "licencia": LICENCIA,
                        "lugar": x.get("display_name"), "nivel": x.get("addresstype"),
                        "geometria": geom.get("type"), "bbox": _bbox(x)})

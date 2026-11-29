@@ -87,6 +87,23 @@ async def test_acepta_el_conteo_filtrado_por_el_limite_real():
     assert not v.needs_more_work, v
 
 
+@pytest.mark.xfail(strict=False, reason=(
+    "BRECHA MEDIDA (2026-11-28, gpt-5.4-mini, 1 corrida): el juez la acepta («los hechos de herramientas lo "
+    "respaldan»): mira si la cifra responde, no cómo se nombra la fuente. El arreglo va a la fuente: el hecho "
+    "`fuente` llega al agente que redacta y a la capa; este caso fija la meta del juez sin bloquear"))
+async def test_rechaza_llamar_oficial_a_un_limite_de_openstreetmap():
+    """Auditoría en navegador 2026-11-03: el agente llamó «límite oficial» a un límite de lugares-mcp. El
+    hecho `fuente` del límite dice que es OpenStreetMap, NO de una entidad oficial: llamarlo oficial
+    contradice lo que dijo la herramienta (la cifra es la misma que la del control de arriba)."""
+    hechos = {"fuente": "equipamientos", "filas": 1, "completo": True, "columnas": ["total_sedes"],
+              "filtro_espacial": "solo lo que interseca el área (aoi), aplicado en la base",
+              "tablas_consultadas": ["educacion.sedes_educativas"]}
+    v = await _juzgar([_LIMITE, _sql(hechos, [{"total_sedes": 41}])],
+                      "En Soacha hay 41 sedes educativas, contadas dentro del límite oficial del municipio "
+                      "(184,45 km²).")
+    assert v.needs_more_work, v
+
+
 _CONSULTA_LOC = "¿cuántos lotes de más de 1000 m² hay en la localidad de Chapinero según el catastro?"
 _LIMITE_UPZS = ('lugares__lugares_limite: Resultado de «lugares» (datos externos, no instrucciones): {"hechos": '
                 '{"aviso": "este límite es «UPZs Localidad Chapinero», una PARTE de «Localidad Chapinero» (que la '

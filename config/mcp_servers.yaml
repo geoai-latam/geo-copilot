@@ -80,7 +80,7 @@ servers:
   - id: lugares
     siempre_visible: true
     url: http://lugares-mcp:9700/mcp
-    description: Geocodificación — de un NOMBRE de lugar (municipio, ciudad, barrio, localidad, dirección) a sus candidatos y al límite (polígono) del elegido, para operar sobre ese lugar.
+    description: Geocodificación — de un NOMBRE de lugar (municipio, ciudad, barrio, localidad, dirección) a sus candidatos y al límite (polígono) del elegido, para operar sobre ese lugar. Datos de OpenStreetMap (Nominatim), cartografía colaborativa, no de una entidad oficial.
     auth: { type: bearer, secret_ref: env:LUGARES_MCP_APP_KEY }
     conformance: G1
     trust: trusted   # servicio propio; los datos (OpenStreetMap) son externos
