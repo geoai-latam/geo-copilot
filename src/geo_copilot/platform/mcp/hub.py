@@ -286,6 +286,8 @@ class McpHub:
             # getattr: los tests del juicio del LLM llaman _capacidad con un doble del hub
             org_id=getattr(self, "org_id", None),
             siempre_visible=bool(getattr(cfg, "siempre_visible", False)),
+            descripcion_cruda=(tool.description or "").strip(),
+            servidor_descripcion=(getattr(cfg, "description", None) or "").strip(),
         )
 
     async def llamar_directo(self, servidor: str, tool: str, args: dict[str, Any]) -> dict[str, Any]:

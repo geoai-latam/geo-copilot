@@ -195,6 +195,11 @@ descripción y activa las mejores para el turno. Con 60 tools sintéticas, el
 agente eligió la del dominio correcto 15 de 15 veces. Consecuencia práctica: la
 **descripción del servidor** en el YAML y la de cada tool importan todavía más.
 
+El catálogo del prompt nombra SIEMPRE cada servidor con su descripción del YAML y su número de
+herramientas; después van los nombres hasta `MCP_CATALOGO_MAX_CHARS`, repartidos entre servidores (a
+ninguno se le quitan todos) y con la misma herramienta en varios servidores (mismo nombre y misma
+descripción del servidor) una sola vez. Lo que no cabe se dice con su conteo y se busca con `find_tools`.
+
 ---
 
 ## 6. Operación

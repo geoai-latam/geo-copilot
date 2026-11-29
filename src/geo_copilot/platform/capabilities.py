@@ -111,6 +111,12 @@ class Capability:
     org_id: str | None = None
     #: MCP: su servidor está marcado `siempre_visible` (se ve aunque haya más tools que el umbral).
     siempre_visible: bool = False
+    #: MCP: la descripción de la herramienta tal como la publica su servidor, sin el prefijo del núcleo
+    #: ni el del servidor. Es la clave de equivalencia: la misma herramienta en varios servidores (el
+    #: DIVIPOLA en las 8 familias de Terrnova) tiene la misma, y el `blurb` («[srv] …») nunca coincide.
+    descripcion_cruda: str = ""
+    #: MCP: qué contiene su servidor, según su administrador (`description` del YAML).
+    servidor_descripcion: str = ""
 
     def tool_schema(self) -> dict[str, Any]:
         return {

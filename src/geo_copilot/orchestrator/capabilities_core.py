@@ -241,8 +241,9 @@ CORE: tuple[Capability, ...] = (
                       "description": "Nombres exactos a activar (p. ej. «srv__ruta»), del catálogo."},
             "query": {"type": "string", "description": "Qué quieres hacer, en palabras del dominio "
                       "(p. ej. «índice de vegetación por polígono», «ruta más corta entre dos puntos»)."},
-            "limit": {"type": "integer", "minimum": 1, "maximum": 10,
-                      "description": "Cuántas candidatas activar por `query` (por defecto 6)."},
+            "limit": {"type": "integer", "minimum": 1,
+                      "description": "Cuántas candidatas distintas activar por `query` (sin él, el valor por "
+                                     "defecto del núcleo; el resultado dice si se recortó a su máximo)."},
         }, []),
         executor=_find_tools,
         blurb="activar herramientas de los servicios conectados (por nombre del catálogo o buscando).",
