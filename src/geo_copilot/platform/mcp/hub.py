@@ -24,6 +24,7 @@ from geo_copilot.core.logging import get_logger
 from geo_copilot.platform.capabilities import Capability, ToolOutcome, registry
 from geo_copilot.platform.mcp.config import McpConfig, ServerConfig
 from geo_copilot.platform.mcp.connection import McpConnection, McpError
+from geo_copilot.platform.mcp.dialecto import geo_de_servidor
 
 logger = get_logger(__name__)
 
@@ -228,7 +229,7 @@ class McpHub:
             logger.warning("[mcp] tool %s cambió (rug pull?) → deshabilitada", clave)
         esquema = tool.inputSchema if isinstance(tool.inputSchema, dict) else {}
         return EstadoTool(cfg.id, tool.name, nombre_llm(cfg.id, tool.name), habilitada, motivo,
-                          riesgo_de(tool, cfg), h, meta_geo(tool) or geo_inferido(tool.inputSchema),
+                          riesgo_de(tool, cfg), h, geo_de_servidor(meta_geo(tool), tool.inputSchema),
                           descripcion=(tool.description or "").strip(), esquema=esquema)
 
     async def aprobar(self, servidor: str, tool: str, *, por: str = "") -> bool:
