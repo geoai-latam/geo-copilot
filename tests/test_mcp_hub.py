@@ -675,3 +675,55 @@ def test_el_eco_de_la_geometria_que_puso_el_nucleo_no_llena_la_observacion():
 
     enviado = mapping(Polygon([(x / 100, 0) for x in range(199)] + [(1, 1)]))
     assert isinstance(enviado["coordinates"], tuple) and _firma(enviado) == ("Polygon", 201)  # el LLM no pasó referencias: la respuesta va tal cual
+
+
+_BBOX_TERRNOVA = {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4,
+                  "description": "[lon_min, lat_min, lon_max, lat_max] EPSG:4326"}
+
+
+def test_un_bbox_sin_meta_geo_se_pide_como_referencia():
+    """Navegador 2026-11-03: «X a menos de N km de Y» contra un `*_en_zona` que pide `bbox` sin `_meta.geo`:
+    el LLM escribía el rectángulo a mano (el del municipio, uno mínimo en el punto) y N se perdía."""
+    from geo_copilot.platform.mcp.hub import _esquema_con_referencias, geo_inferido
+
+    esquema = {"type": "object", "properties": {"bbox": _BBOX_TERRNOVA, "pagina": {"type": "integer"}}}
+    geo = geo_inferido(esquema)
+    assert geo == {"inputs": {"bbox": {"accepts": ["bbox"]}}}
+    visto = _esquema_con_referencias(esquema, geo["inputs"])["properties"]["bbox"]
+    assert visto["type"] == "string" and "RECTÁNGULO" in visto["description"]
+    # un arreglo de números que no se llama bbox, o un bbox que no cabe en 4, no es una zona
+    assert geo_inferido({"properties": {"rgba": _BBOX_TERRNOVA}}) == {}
+    assert geo_inferido({"properties": {"bbox": {**_BBOX_TERRNOVA, "minItems": 6, "maxItems": 6}}}) == {}
+
+
+@pytest.mark.asyncio
+async def test_el_servicio_recibe_el_rectangulo_del_buffer_no_el_del_llm():
+    """El radio llega: con la capa del buffer de 5 km, el servicio recibe SU rectángulo (≈ ±0,045°)."""
+    from shapely.geometry import Point, mapping
+
+    from geo_copilot.platform.mcp import hub as h
+
+    enviados: list[dict] = []
+
+    class Con:
+        async def call_tool(self, tool, args):
+            enviados.append(args)
+            return SimpleNamespace(content=[], isError=False, structuredContent={"datos": {"total": 2}})
+
+    cfg = _config("http://x/mcp").servers[0]
+    hub = McpHub(McpConfig.model_validate({"servers": []}))
+    hub.conexiones = {cfg.id: Con()}
+    esquema = {"type": "object", "properties": {"bbox": _BBOX_TERRNOVA}, "required": ["bbox"]}
+    est = h.EstadoTool(cfg.id, "areas_en_zona", f"{cfg.id}__areas_en_zona", True, None, "read", "h",
+                       h.geo_inferido(esquema), esquema=esquema)
+    circulo = mapping(Point(-74.0, 4.86).buffer(5000 / 111_320, quad_segs=64))
+    working = {"session_id": "s", "map_layers": {"buf": {"data": {"type": "FeatureCollection", "features": [
+        {"type": "Feature", "properties": {}, "geometry": circulo}]}}}}
+    out = await h.ejecutar_tool(hub, cfg, "areas_en_zona", est, working, {"bbox": "buf"})
+    assert out.success, out.observation
+    x0, y0, x1, y1 = enviados[0]["bbox"]
+    assert x0 == pytest.approx(-74.0 - 0.0449, abs=1e-3) and x1 == pytest.approx(-74.0 + 0.0449, abs=1e-3)
+    assert y0 == pytest.approx(4.86 - 0.0449, abs=1e-3) and y1 == pytest.approx(4.86 + 0.0449, abs=1e-3)
+    # una capa que no existe no se cambia por un rectángulo inventado
+    out = await h.ejecutar_tool(hub, cfg, "areas_en_zona", est, working, {"bbox": "Chía"})
+    assert out.success is False and len(enviados) == 1

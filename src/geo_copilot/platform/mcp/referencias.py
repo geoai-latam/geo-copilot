@@ -84,6 +84,19 @@ def _tipos_de_geometria(prop: Any) -> list[str] | None:
     return tipos or list(_TIPOS_GEOJSON)
 
 
+def _es_bbox(nombre: str, prop: Any) -> bool:
+    """¿Es un `bbox` de GeoJSON (RFC 7946 §5: [oeste, sur, este, norte])? Por su nombre estándar y su forma.
+
+    Un arreglo de números llamado `bbox` en el que caben 4: esa es la definición del miembro `bbox`.
+    """
+    if nombre.casefold() != "bbox" or not isinstance(prop, dict) or prop.get("type") != "array":
+        return False
+    items = prop.get("items") or {}
+    if not isinstance(items, dict) or items.get("type") not in ("number", "integer", None):
+        return False
+    return int(prop.get("minItems") or 0) <= 4 <= int(prop.get("maxItems") or 4)
+
+
 def geo_inferido(esquema: Any) -> dict:
     """`_meta.geo` deducido del esquema cuando el servidor no lo declara.
 
@@ -92,10 +105,16 @@ def geo_inferido(esquema: Any) -> dict:
     a 5 km» dio 0 donde había 2. Con esto el LLM pasa una referencia y el núcleo pone la geometría.
     """
     props = (esquema or {}).get("properties") if isinstance(esquema, dict) else None
-    entradas = {}
+    entradas: dict[str, dict] = {}
     for nombre, prop in (props or {}).items():
         if (tipos := _tipos_de_geometria(prop)) is not None:
             entradas[nombre] = {"accepts": ["geojson_geometry"], "types": tipos}
+        elif _es_bbox(nombre, prop):
+            # Navegador 2026-11-03: «X a menos de N km de Y» contra un servicio que pide `bbox`
+            # (sin `_meta.geo`): el LLM escribía el rectángulo a mano (el del municipio entero, uno
+            # mínimo alrededor del punto) y N se perdía. Ahora pasa la capa del buffer y el núcleo
+            # pone su rectángulo.
+            entradas[nombre] = {"accepts": ["bbox"]}
     return {"inputs": entradas} if entradas else {}
 
 
@@ -129,10 +148,20 @@ def _esquema_con_referencias(esquema: dict, geo_in: dict) -> dict:
     if not geo_in:
         return esquema
     props = dict(esquema.get("properties") or {})
-    for nombre in geo_in:
+    for nombre, spec in geo_in.items():
         if nombre in props and _admite_geometria(props[nombre]):
             props[nombre] = dict(_REFERENCIA_GEO)
+            if set((spec or {}).get("accepts") or []) == {"bbox"}:
+                props[nombre]["description"] += _SOLO_RECTANGULO
     return {**esquema, "properties": props}
+
+
+_SOLO_RECTANGULO = (
+    " Este argumento recibe solo el RECTÁNGULO que envuelve la capa (o los cuatro números "
+    "oeste,sur,este,norte si el usuario los dio), no su forma: para una zona a N km/m de algo, pasa la "
+    "capa de su buffer (`ws_buffer`); lo que el servicio devuelva en las esquinas del rectángulo puede "
+    "quedar a más de esa distancia."
+)
 
 
 def _limitar(texto: str) -> str:
