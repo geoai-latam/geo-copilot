@@ -100,3 +100,30 @@ async def test_presupuesto_de_tokens_agotado_no_gasta_otra_llamada():
 
     assert graph.llm.call_count == 1
     assert "tokens" in result["final_response"] and "límite" in result["final_response"].lower()
+
+
+@pytest.mark.asyncio
+async def test_al_tope_la_nota_dice_que_sin_calcular_no_hay_sumas():
+    """Revisión 2026-11-29: al tope solo queda `answer` (sin `calcular` ni juez); el esquema de `answer`
+    pide que toda cifra derivada salga de `calcular`. La nota da ese hecho: las cifras tal cual."""
+    graph = _graph([
+        tool_call_response("query_database", {"request": "lotes"}, call_id="c1"),
+        tool_call_response("answer", {"text": "Hay 7 lotes; el total quedó sin calcular."}, call_id="c2"),
+    ])
+    with patch(_GIS, new=AsyncMock(return_value={"raw_data": [{}] * 7})), \
+         patch.object(agent_loop, "get_settings", return_value=_settings(max_calls=1)):
+        await agent_loop.run(graph, {"query": "total de las tres fuentes"})
+
+    ultima = graph.llm.calls[-1]
+    assert [t["function"]["name"] for t in ultima["tools"]] == ["answer"]
+    nota = [m.content for m in ultima["messages"] if m.role == "system"][-1]
+    assert nota.startswith("NOTA INTERNA") and "`calcular`" in nota and "sin calcular" in nota
+
+
+def test_el_motivo_del_reloj_no_lleva_segundos_internos():
+    # puede llegar al usuario en el cierre honesto («Alcancé el límite… (motivo)»); los segundos, a la traza
+    from geo_copilot.orchestrator.nodes.tope_turno import sin_tiempo_para_otro_paso
+
+    with plazo_turno(4):
+        motivo = sin_tiempo_para_otro_paso(1.0)
+    assert motivo == "el turno se queda sin tiempo"

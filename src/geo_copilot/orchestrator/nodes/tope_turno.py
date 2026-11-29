@@ -22,7 +22,7 @@ from geo_copilot.platform.capabilities import ANSWER_TOOL
 if TYPE_CHECKING:
     from geo_copilot.orchestrator.nodes.bucle_react import BucleReAct
 
-logger = get_logger("geo_copilot.orchestrator.nodes.agent_loop")
+logger = get_logger(__name__)
 
 
 def sin_tiempo_para_otro_paso(ultimo_paso_s: float) -> str | None:
@@ -34,7 +34,8 @@ def sin_tiempo_para_otro_paso(ultimo_paso_s: float) -> str | None:
     restante = segundos_del_turno()
     if restante is None or restante >= 2 * ultimo_paso_s + MARGEN_PLAZO_S:
         return None
-    return f"el turno se queda sin tiempo (quedan ~{max(0, int(restante))} s)"
+    # sin los segundos: este motivo puede llegar al usuario en el cierre honesto (van en la traza)
+    return "el turno se queda sin tiempo"
 
 
 async def correr(bucle: BucleReAct) -> None:
@@ -48,6 +49,17 @@ async def correr(bucle: BucleReAct) -> None:
             bucle.motivo_tope = motivo
             break
     await responder_al_tope(bucle)
+
+
+def nota_del_tope(motivo: str) -> str:
+    """La nota interna de la última llamada. Sin herramientas no hay `calcular`, y el esquema de
+    `answer` pide que toda cifra derivada salga de ahí: una suma de memoria llegaría al usuario sin juez
+    (revisión 2026-11-29). El hecho de que no hay con qué calcular va en la nota."""
+    return (f"NOTA INTERNA (el usuario no la ve): se alcanzó el tope de este turno ({motivo}); ya no puedes "
+            f"llamar herramientas. Responde ahora con `{ANSWER_TOOL}` usando solo lo que reportaron las "
+            "herramientas de este turno, y di con claridad qué parte de la pregunta quedó sin consultar. Da "
+            "las cifras tal como las reportaron las herramientas; no des sumas, totales, diferencias, "
+            "promedios ni porcentajes que no hayas obtenido antes con `calcular`: di que quedaron sin calcular.")
 
 
 def _texto_de(response: Any) -> str:
@@ -73,21 +85,20 @@ async def responder_al_tope(bucle: BucleReAct) -> None:
     motivo = bucle.motivo_del_tope()
     if bucle.final_text is not None or motivo is None or bucle.llm is None or bucle.breaker.tokens_agotados:
         return
-    from geo_copilot.platform.capabilities import _answer_schema
+    from geo_copilot.platform.capabilities import answer_schema
 
-    bucle.messages.append(LLMMessage(role="system", content=(
-        f"NOTA INTERNA (el usuario no la ve): se alcanzó el tope de este turno ({motivo}); ya no puedes "
-        f"llamar herramientas. Responde ahora con `{ANSWER_TOOL}` usando solo lo que reportaron las "
-        "herramientas de este turno, y di con claridad qué parte de la pregunta quedó sin consultar.")))
+    bucle.messages.append(LLMMessage(role="system", content=nota_del_tope(motivo)))
     session_id = bucle.state.get("session_id") or ""
     id_pensar, t0 = traza.nuevo_id("pensar"), time.monotonic()
     titulo = "Respondiendo con lo consultado"
-    await traza.emitir(session_id, id=id_pensar, tipo="pensar", estado="en_curso", titulo=titulo, detalle=motivo)
+    restante = segundos_del_turno()
+    detalle = motivo + (f" (quedan ~{max(0, int(restante))} s)" if restante is not None else "")
+    await traza.emitir(session_id, id=id_pensar, tipo="pensar", estado="en_curso", titulo=titulo, detalle=detalle)
     try:
         # solo `answer`: algunos proveedores exigen `tools` si la conversación trae tool calls
-        response = await bucle.llm.chat(bucle.messages, tools=[_answer_schema()])
-    except Exception as exc:  # noqa: BLE001 — sin respuesta del modelo queda el cierre honesto
-        logger.error(f"[agent_loop] respuesta al tope falló: {exc}")
+        response = await bucle.llm.chat(bucle.messages, tools=[answer_schema()])
+    except Exception as exc:  # sin respuesta del modelo queda el cierre honesto (con su traza)
+        logger.exception("[agent_loop] respuesta al tope falló: %s", exc)
         await traza.emitir(session_id, id=id_pensar, tipo="pensar", estado="fallo", titulo=titulo,
                            detalle="el modelo no respondió", ms=int((time.monotonic() - t0) * 1000))
         return
@@ -95,7 +106,7 @@ async def responder_al_tope(bucle: BucleReAct) -> None:
     bucle.breaker.record_tokens(tokens if isinstance(tokens, int) else 0)
     texto = _texto_de(response)
     await traza.emitir(session_id, id=id_pensar, tipo="pensar", estado="ok" if texto else "fallo", titulo=titulo,
-                       detalle=motivo, ms=int((time.monotonic() - t0) * 1000))
+                       detalle=detalle, ms=int((time.monotonic() - t0) * 1000))
     if texto:  # la traza guarda el tope y, después, la respuesta con lo consultado
         bucle.trace.record_error(bucle.step, motivo)
         bucle.final_text = texto

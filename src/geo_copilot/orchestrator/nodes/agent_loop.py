@@ -150,12 +150,12 @@ def _bloque_herramientas(graph: Any) -> str:
 
 
 def _esquemas_del_paso(graph: Any, working: dict) -> list[dict]:
-    from geo_copilot.platform.capabilities import _answer_schema
+    from geo_copilot.platform.capabilities import answer_schema
     from geo_copilot.platform.mcp.busqueda import ACTIVADAS, seleccion
 
     umbral = _umbral_mcp()
     caps = seleccion(graph, working.get(ACTIVADAS) or [], umbral)
-    return [c.tool_schema() for c in caps] + [_answer_schema()]
+    return [c.tool_schema() for c in caps] + [answer_schema()]
 
 
 def _conversacion_reciente(historial: list[dict] | None, query: str, *, turnos: int = 6) -> list[LLMMessage]:

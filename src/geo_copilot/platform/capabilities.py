@@ -195,6 +195,10 @@ def _answer_schema() -> dict[str, Any]:
     return copy.deepcopy(_ANSWER_SCHEMA)
 
 
+#: API pública (la usan el bucle y la respuesta al tope); `_answer_schema` se queda por compatibilidad.
+answer_schema = _answer_schema
+
+
 _REGISTRO = CapabilityRegistry()
 
 
@@ -207,9 +211,10 @@ def registry() -> CapabilityRegistry:
 # F6 — ejecutar una capacidad: permisos por rol y auditoría, en UN solo sitio
 # ---------------------------------------------------------------------------
 
-#: Rol mínimo para cada nivel de riesgo (S6.3). Un visor ve, consulta y trae datos; calcular
-#: (buffer, análisis…) o escribir en un sistema externo es de analista (y escribir, además,
-#: pasa por la aprobación HITL). Un riesgo desconocido exige administración.
+#: Rol mínimo para cada nivel de riesgo (S6.3). Un visor ve, consulta y trae datos; computar
+#: (riesgo `compute`: buffer, análisis…; no la aritmética de la herramienta `calcular`, que es `read`)
+#: o escribir en un sistema externo es de analista (y escribir, además, pasa por la aprobación HITL).
+#: Un riesgo desconocido exige administración.
 ROL_POR_RIESGO: dict[str, str] = {"read": "viewer", "external_egress": "viewer",
                                   "compute": "analyst", "write": "analyst"}
 
