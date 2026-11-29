@@ -63,11 +63,16 @@ _ESQUEMA_RESPALDO: dict[str, Any] = {
     "type": "object",
     "properties": {
         "respaldada": {"type": "boolean"},
-        "falta": {"type": "string",
-                  "description": "Si no está respaldada: qué dato da la respuesta que no está en los hechos y "
-                                 "habría que consultar o calcular. Vacío si lo está."},
+        # Revisión de B3: con «qué dato da la respuesta…» el modelo citaba la cifra inventada («afirma
+        # '1 colegio'»), y esa cifra llegaba al usuario («hay que calcularlo (…1 colegio…)») o al bucle
+        # como lectura previa. Se pide el dato a buscar, dicho desde la pregunta, como el `motivo` de FH.4.
+        "que_consultar": {"type": "string",
+                          "description": "Si no está respaldada: el dato que hay que consultar o calcular para "
+                                         "responder la pregunta, dicho como algo a buscar (qué, de qué lugar, "
+                                         "de cuándo), SIN copiar ninguna cifra ni afirmación de la RESPUESTA: "
+                                         "puede ser falsa. Vacío si lo está."},
     },
-    "required": ["respaldada", "falta"],
+    "required": ["respaldada", "que_consultar"],
     "additionalProperties": False,
 }
 
@@ -98,7 +103,7 @@ async def dato_sin_respaldo(llm: Any, hechos: str, respuesta: str) -> str | None
     except Exception as exc:  # noqa: BLE001 — sin juicio, el camino de siempre
         logger.warning(f"[verificador_hechos] respaldo sin juicio ({type(exc).__name__}); se conserva el seguimiento")
         return None
-    falta = str(r.get("falta") or "").strip()
+    falta = str(r.get("que_consultar") or "").strip()
     logger.info(f"[verificador_hechos] respaldada={r.get('respaldada')} · {falta[:160]}")
     if r.get("respaldada") is not False:
         return None

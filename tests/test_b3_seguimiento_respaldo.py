@@ -46,7 +46,7 @@ async def _seguimiento(llm: _LLM, pregunta: str) -> dict:
 @pytest.mark.asyncio
 async def test_una_cifra_sin_respaldo_no_se_entrega_y_el_turno_pasa_a_consultar():
     llm = _LLM("Chía tiene 150.000 habitantes.",
-               {"respaldada": False, "falta": "la población de Chía no está en los hechos"})
+               {"respaldada": False, "que_consultar": "la población de Chía hoy"})
     out = await _seguimiento(llm, "¿y cuántos habitantes tiene?")
     assert out.get("necesita_ejecutar") is True
     assert "población de Chía" in out["motivo_ejecutar"]
@@ -58,7 +58,7 @@ async def test_una_cifra_sin_respaldo_no_se_entrega_y_el_turno_pasa_a_consultar(
 
 @pytest.mark.asyncio
 async def test_lo_que_esta_en_los_hechos_se_responde_con_texto():
-    llm = _LLM("En el mapa hay 1 elemento.", {"respaldada": True, "falta": ""})
+    llm = _LLM("En el mapa hay 1 elemento.", {"respaldada": True, "que_consultar": ""})
     out = await _seguimiento(llm, "¿cuántos hay en el mapa?")
     assert out["final_response"] == "En el mapa hay 1 elemento."
     assert not out.get("necesita_ejecutar")
@@ -76,7 +76,7 @@ async def test_el_nodo_manda_el_dato_sin_respaldo_al_bucle(monkeypatch):
     from geo_copilot.orchestrator.nodes import agent_loop
     from geo_copilot.orchestrator.nodes import insights as nodo
 
-    llm = _LLM("Chía tiene 150.000 habitantes.", {"respaldada": False, "falta": "la población de Chía"})
+    llm = _LLM("Chía tiene 150.000 habitantes.", {"respaldada": False, "que_consultar": "la población de Chía"})
     from geo_copilot.agents.insights_agent.agent import InsightsAgent
 
     graph = SimpleNamespace(insights_agent=InsightsAgent(llm_client=llm))
@@ -87,3 +87,26 @@ async def test_el_nodo_manda_el_dato_sin_respaldo_al_bucle(monkeypatch):
                                  "previous_geojson": CAPA})
     assert out["final_response"] == "Según el DANE, …"
     assert bucle.await_args.args[1]["interpretacion_previa"] == "la población de Chía"
+
+
+@pytest.mark.asyncio
+async def test_con_politica_clasica_el_usuario_ve_lo_que_falta_y_no_la_cifra_del_borrador(monkeypatch):
+    # Revisión de B3: el motivo es el dato a consultar (lo que dijo el juicio), nunca el borrador.
+    from geo_copilot.agents.insights_agent.agent import InsightsAgent
+    from geo_copilot.orchestrator.nodes import insights as nodo
+
+    llm = _LLM("Chía tiene 150.000 habitantes.", {"respaldada": False, "que_consultar": "la población de Chía"})
+    graph = SimpleNamespace(insights_agent=InsightsAgent(llm_client=llm))
+    monkeypatch.setattr("geo_copilot.orchestrator.graph._resolve_react_policy", lambda _s: "never")
+    out = await nodo.run(graph, {"intent": "follow_up", "query": "¿y cuántos habitantes tiene?",
+                                 "previous_geojson": CAPA})
+    assert "la población de Chía" in out["final_response"]
+    assert "150.000" not in out["final_response"]
+
+
+def test_el_juicio_pide_el_dato_a_consultar_sin_copiar_la_respuesta():
+    from geo_copilot.core import verificador_hechos as vh
+
+    campo = vh._ESQUEMA_RESPALDO["properties"]["que_consultar"]["description"]
+    assert "SIN copiar" in campo
+    assert "No copies cifras" in vh._PROMPT_RESPALDO

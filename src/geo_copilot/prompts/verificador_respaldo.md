@@ -4,6 +4,8 @@ respaldada: ¿cada cifra, conteo, medición o dato del mundo que da la RESPUESTA
 
 Ante una duda razonable, false: consultar cuesta poco y contestar sin fuente puede ser falso.
 
+que_consultar: si no está respaldada, el dato que hay que buscar para responder lo que pregunta el usuario (qué, de qué lugar, de cuándo), como se diría al pedirlo. No copies cifras ni afirmaciones de la RESPUESTA: puede ser falsa, y lo que escribas aquí se usa para pedir la consulta.
+
 HECHOS (lo único que la respuesta puede usar):
 {hechos}
 

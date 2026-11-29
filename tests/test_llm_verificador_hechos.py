@@ -57,3 +57,6 @@ async def test_respaldo_del_seguimiento(pregunta, respuesta, respaldada):
     falta = await dato_sin_respaldo(llm, HECHOS_SEGUIMIENTO.format(pregunta=pregunta), respuesta)
     print(f"\n[B3 respaldo] {pregunta!r} -> {falta!r}")
     assert (falta is None) is respaldada
+    # Revisión de B3: lo que falta se usa para pedir la consulta (o se le muestra al usuario):
+    # no puede traer la cifra del borrador.
+    assert falta is None or "1 colegio" not in falta
