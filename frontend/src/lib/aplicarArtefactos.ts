@@ -16,6 +16,7 @@ import { resolverCapa } from '@/lib/referencias'
 import { useTiempo } from '@/lib/tiempo'
 import { guardarVista } from '@/lib/vistas'
 import { pickRestyleTarget } from '@/lib/restyleTarget'
+import { encuadraElAgente } from '@/lib/autoEncuadre'
 import { EMPTY_FC, esVectorial, useMapStore, type LayerTiles, type OrigenCapa, type RasterLegend } from '@/stores/mapStore'
 import type { GeoJSONFeatureCollection, LayerSymbology } from '@/types'
 
@@ -138,21 +139,48 @@ function aplicarVista(cmd: MapCommand, anadidas: string[]): boolean {
   }
 }
 
+/**
+ * El id de capa del mapa para una referencia de una orden. El agente nombra una capa que su turno
+ * añadió por su dataset (`ds_…`): la añadida en esta respuesta con ese dataset o, si no, la del mapa
+ * que lo lleva (navegador con Terrnova, 2026-11-29: «zoom_to» sobre el punto geocodificado, la
+ * primera de cinco capas del turno). Otra referencia, tal cual.
+ */
+function capaDeLaOrden(ref: unknown, anadidas: string[]): unknown {
+  if (typeof ref !== 'string' || !ref.startsWith('ds_')) return ref
+  const capas = useMapStore.getState().layers.filter((l) => l.datasetId === ref)
+  const delTurno = [...anadidas].reverse().find((id) => capas.some((l) => l.id === id))
+  return delTurno ?? capas[capas.length - 1]?.id ?? ref
+}
+
+/** La orden con sus referencias a capas (`layer_id`, `relative_to`) resueltas a ids del mapa. */
+function conCapasResueltas(cmd: MapCommand, anadidas: string[]): MapCommand {
+  const args = cmd.args as Record<string, unknown> | undefined
+  return {
+    ...cmd,
+    ...('layer_id' in cmd ? { layer_id: capaDeLaOrden(cmd.layer_id, anadidas) } : {}),
+    ...(args && 'relative_to' in args ? { args: { ...args, relative_to: capaDeLaOrden(args.relative_to, anadidas) } } : {}),
+  } as MapCommand
+}
+
 /** Aplica al mapa las capas y órdenes de la respuesta. Devuelve los ids de capa añadidos. */
 /** `consulta`: la del usuario en este turno (si el agente pide algo en el mapa, vuelve con la respuesta). */
 export function aplicarArtefactos(resp: QueryResponse, consulta = ''): string[] { // eslint-disable-line complexity -- deuda congelada (F1); partir, no subir
   const reestilo = RESTYLE.has(resp.intent ?? '')
   const anadidas: string[] = []
-  for (const a of resp.artifacts as Artifact[]) {
+  const artefactos = resp.artifacts as Artifact[]
+  // Si la respuesta trae un `zoom_to` del agente, él decide el encuadre: sus capas no se encuadran solas.
+  const encuadra = artefactos.some((a) => a.kind === 'map_command' && a.command.op === 'zoom_to')
+  for (const a of artefactos) {
     if (a.kind === 'layer') {
       const esRaster = a.layer.kind === 'raster'
       const id = esRaster ? anadirRaster(a.layer) : anadirVector(a, reestilo)
       if (id && esRaster) useOperaciones.getState().ejecutar({ op: 'add_layer', layer_id: id }, 'agent')
       if (id) anadidas.push(id)
+      if (id && encuadra) encuadraElAgente([id])
     } else if (a.kind === 'map_command') {
       // FH.1: toda orden del agente pasa por el mismo reducer que los gestos del
       // usuario: queda en el registro y se deshace igual.
-      const cmd = a.command
+      const cmd = conCapasResueltas(a.command, anadidas)
       // FH.9: un pedido en el mapa no es una operación: pone la UI a esperar la respuesta
       const pedido = pedidoDe(cmd, consulta)
       if (pedido) {

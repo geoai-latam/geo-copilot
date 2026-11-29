@@ -43,10 +43,23 @@ def _capa_activa(working: dict) -> str:
     return str(activa.get("name") or ACTIVA)
 
 
+def _capas_previas_del_turno(working: dict) -> dict[str, str]:
+    """Las capas vectoriales que ESTE turno ya añadió antes de la activa (`capas_previas`): ds → nombre.
+
+    Llegan al mapa en la misma respuesta (`artefactos.capas_previas_unicas`), y el cliente las
+    encuentra por su dataset. Navegador con Terrnova (2026-11-29): geocodificó una dirección, trajo
+    cuatro capas más y «zoom_to» sobre el punto se rechazó («no está en el mapa»).
+    """
+    previas = working.get("capas_previas") or []
+    refs = [p.get("layer_ref") or {} for p in previas if isinstance(p, dict)]
+    return {str(r["id"]): str(r.get("name") or r["id"]) for r in refs if r.get("id")}
+
+
 def _capa_de(valor: Any, working: dict) -> Any:
     """El id de capa para una referencia: `[id]`, o un dataset `ds_…` (como en las demás
     herramientas): la capa del mapa que lo lleva o, si es el que produjo ESTE turno
-    (aún no está en el mapa), `activa` (V5 FH.3: «zoom_to ds_…» se rechazaba)."""
+    (aún no está en el mapa), `activa` (V5 FH.3: «zoom_to ds_…» se rechazaba). Una capa
+    anterior de este turno conserva su `ds_…`: el cliente la resuelve por su dataset."""
     v = _id(valor)
     if not (isinstance(v, str) and v.startswith("ds_")):
         return v
@@ -80,12 +93,15 @@ async def _map_command(graph: Any, working: dict, args: dict) -> ToolOutcome:  #
         return ToolOutcome(f"orden al mapa inválida ({errores}); revisa la operación y sus argumentos",
                            success=False)
     capas = _capas_del_mapa(working)
+    previas_turno = _capas_previas_del_turno(working)
     referidas = [cmd.layer_id]
     if cmd.op == "reorder":
         referidas.append(cmd.args.relative_to)
     for lid in referidas:
-        if lid and lid != ACTIVA and lid not in capas:
-            validas = ", ".join(f"[{i}] «{n}»" for i, n in capas.items()) or "(el mapa no tiene capas)"
+        if lid and lid != ACTIVA and lid not in capas and lid not in previas_turno:
+            validas = ", ".join([*(f"[{i}] «{n}»" for i, n in capas.items()),
+                                 *(f"[{i}] «{n}» (de este turno)" for i, n in previas_turno.items())])
+            validas = validas or "(el mapa no tiene capas)"
             return ToolOutcome(f"la capa [{lid}] no está en el mapa. Capas: {validas}; o `{ACTIVA}`",
                                success=False)
     if cmd.op == "compare":
@@ -156,7 +172,8 @@ async def _map_command(graph: Any, working: dict, args: dict) -> ToolOutcome:  #
         extra["map_layers"] = {k: v for k, v in (working.get("map_layers") or {}).items() if k != "seleccion"}
 
     hecho = cmd.model_dump(mode="json")
-    nombre = _capa_activa(working) if cmd.layer_id == ACTIVA else capas.get(cmd.layer_id or "", cmd.layer_id or "")
+    nombre = (_capa_activa(working) if cmd.layer_id == ACTIVA
+              else capas.get(cmd.layer_id or "") or previas_turno.get(cmd.layer_id or "", cmd.layer_id or ""))
     return ToolOutcome(
         f"orden aplicada al mapa del usuario: {cmd.op} sobre «{nombre}» "
         f"{hecho['args'] or ''}. El usuario la ve y puede deshacerla (Ctrl+Z).",
@@ -342,8 +359,9 @@ MAPA = (
                                                     "set_filter", "save_view", "compare", "end_compare",
                                                     "set_time"]},
                 "layer_id": {"type": ["string", "null"],
-                             "description": "[id] de 'CAPAS EN EL MAPA', o `activa` (la capa de este turno "
-                             "o la activa). zoom_to puede omitirlo si da args.bbox."},
+                             "description": "[id] de 'CAPAS EN EL MAPA', el ds_… de una capa que este turno añadió, "
+                             "o `activa` (la última capa de este turno o la activa). zoom_to puede "
+                             "omitirlo si da args.bbox."},
                 "args": {
                     "type": "object",
                     "description": "Según op — set_visibility: {visible: bool}; set_opacity: {opacity: 0..1}; "
