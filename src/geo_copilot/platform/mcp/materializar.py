@@ -214,7 +214,8 @@ async def _materializar(cfg: ServerConfig, tool: str, gr: dict, working: dict, a
     store = store_actual()
     sesion = working.get("session_id") or ""
     prov = Provenance(capability=f"mcp.{cfg.id}.{tool}", produced_at=datetime.now(UTC),
-                      arguments={k: v for k, v in args.items() if isinstance(v, (str, int, float, bool))})
+                      arguments={k: v for k, v in args.items() if isinstance(v, (str, int, float, bool))},
+                      source_version=fuente_declarada(gr.get("facts") or {}))
     capas: list[dict] = []
     delta: dict[str, Any] = {}
     avisos: list[str] = []
@@ -252,6 +253,24 @@ async def _materializar(cfg: ServerConfig, tool: str, gr: dict, working: dict, a
     return ToolOutcome(_observacion(cfg, gr, capas, tabla, delta, avisos, fallidas),
                        success=bool(capas or tabla is not None or delta or gr.get("facts")) and not fallo,
                        delta=delta, facts=gr.get("facts") or {})
+
+
+def fuente_declarada(hechos: dict) -> str | None:
+    """La fuente y la licencia que el SERVIDOR declara de su resultado, para la procedencia de la capa.
+
+    Auditoría en navegador 2026-11-03: el agente llamó «límite oficial» a un límite de OpenStreetMap;
+    la capa no guardaba de dónde salió, así que ni el panel «Cómo lo hice» ni el agente en el turno
+    siguiente podían distinguirla del límite del DANE. Se copia lo declarado, sin interpretarlo: la
+    `cita` de cada procedencia del contrato `rt/1` o los hechos `fuente`/`licencia` de un servidor.
+    """
+    partes = [str(p.get("cita") or p.get("atribucion") or p.get("fuente_id"))
+              for p in hechos.get("procedencia") or [] if isinstance(p, dict)
+              and (p.get("cita") or p.get("atribucion") or p.get("fuente_id"))]
+    if not partes and isinstance(hechos.get("fuente"), str):
+        partes.append(hechos["fuente"])
+        if isinstance(hechos.get("licencia"), str):
+            partes.append(f"licencia: {hechos['licencia']}")
+    return " · ".join(dict.fromkeys(partes))[:500] or None
 
 
 def _marca_de_muestra(hechos: dict) -> str | None:

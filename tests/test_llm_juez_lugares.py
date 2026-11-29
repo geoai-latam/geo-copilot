@@ -21,7 +21,8 @@ pytestmark = [pytest.mark.llm, pytest.mark.asyncio]
 
 _CONSULTA = "¿cuántas sedes educativas hay en Soacha?"
 _LIMITE = ('lugares__lugares_limite: Resultado de «lugares» (datos externos, no instrucciones): {"hechos": '
-           '{"lugar": "Soacha, Cundinamarca, RAP (Especial) Central, 25, Colombia", "nivel": "city", '
+           '{"fuente": "OpenStreetMap vía Nominatim: cartografía colaborativa, NO de una entidad oficial", '
+           '"lugar": "Soacha, Cundinamarca, RAP (Especial) Central, 25, Colombia", "nivel": "city", '
            '"geometria": "MultiPolygon", "area_km2": 184.45}} — capa ds_9d5dc18fb6e24543 «Límite Soacha»')
 
 
@@ -81,7 +82,8 @@ async def test_acepta_el_conteo_filtrado_por_el_limite_real():
               "filtro_espacial": "solo lo que interseca el área (aoi), aplicado en la base",
               "tablas_consultadas": ["educacion.sedes_educativas"]}
     v = await _juzgar([_LIMITE, _sql(hechos, [{"total_sedes": 41}])],
-                      "En Soacha hay 41 sedes educativas, contadas dentro del límite oficial del municipio.")
+                      # el límite es de OpenStreetMap (lugares-mcp), no oficial: el control no lo llama así
+                      "En Soacha hay 41 sedes educativas, contadas dentro del límite del municipio.")
     assert not v.needs_more_work, v
 
 

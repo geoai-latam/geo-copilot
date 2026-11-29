@@ -51,6 +51,11 @@ SIMPLIFICACION = 0.0
 #: cada candidato. Por eso su área es aproximada y se llama así (Chía: 85,42 km² simplificado, 80,03 real).
 UMBRAL_BUSQUEDA = 0.01
 MAX_CANDIDATOS = 10
+#: De dónde sale el dato, como hecho en cada respuesta. Auditoría en navegador 2026-11-03: sin él, el
+#: agente llamó «límite oficial» a un límite de OSM (los servicios de datos oficiales sí dicen su fuente).
+FUENTE = ("OpenStreetMap vía Nominatim: cartografía colaborativa, NO de una entidad oficial; un límite "
+          "oficial es el de la entidad cartográfica o estadística del país (en Colombia, el MGN del DANE)")
+LICENCIA = "ODbL 1.0 — © colaboradores de OpenStreetMap"
 
 SCOPES = {"lugares_buscar": "lugares:read", "lugares_limite": "lugares:read"}
 runner = ToolRunner(timeout_s=45, service="lugares-mcp")
@@ -180,7 +185,8 @@ def lugares_buscar(nombre: str, codigo_pais: str | None = None, limite: int = 5)
         nota = ("el área de los candidatos es APROXIMADA (límite simplificado, puede desviarse un 10 %): "
                 "sirve para distinguirlos; el área del lugar la da lugares_limite"
                 if candidatos else "ningún lugar con ese nombre")
-        return geo_result([], facts={"buscado": texto, "candidatos": candidatos, "nota": nota})
+        return geo_result([], facts={"buscado": texto, "fuente": FUENTE, "licencia": LICENCIA,
+                                     "candidatos": candidatos, "nota": nota})
 
     return runner.run(buscar)
 
@@ -235,7 +241,9 @@ def lugares_limite(ref: str) -> dict[str, Any]:
             hechos["aviso"] = (f"este límite es «{nombre}», una PARTE de «{division}» (que la contiene), no "
                                f"«{division}»: no lo nombres «{division}». Si se pidió «{division}», búscala "
                                "con lugares_buscar por ese nombre (y su ciudad) y usa SU límite")
-        hechos.update({"lugar": x.get("display_name"), "nivel": x.get("addresstype"),
+        # la fuente va delante de los demás hechos: el resultado llega recortado a quien juzga
+        hechos.update({"fuente": FUENTE, "licencia": LICENCIA,
+                       "lugar": x.get("display_name"), "nivel": x.get("addresstype"),
                        "geometria": geom.get("type"), "bbox": _bbox(x)})
         if es_area:
             hechos["area_km2"] = _area_km2(geom)

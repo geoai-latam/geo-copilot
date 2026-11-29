@@ -37,7 +37,7 @@ function extensionDe(ref: LayerRef) {
 /** S4.4: la procedencia que el agente verá de vuelta en el map_context (sin sql/código). */
 function origenDe(ref: LayerRef): OrigenCapa | null {
   const p = ref.provenance
-  return p ? { capability: p.capability, arguments: p.arguments } : null
+  return p ? { capability: p.capability, arguments: p.arguments, source_version: p.source_version ?? null } : null
 }
 
 function anadirRaster(ref: LayerRef): string | null {
