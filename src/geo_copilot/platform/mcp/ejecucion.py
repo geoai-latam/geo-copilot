@@ -12,16 +12,18 @@ from typing import TYPE_CHECKING, Any
 from geo_copilot.platform.capabilities import ToolOutcome
 from geo_copilot.platform.mcp.config import ServerConfig
 from geo_copilot.platform.mcp.connection import McpConnection, McpError
+from geo_copilot.platform.mcp.fuera_de_zona import Zona
 from geo_copilot.platform.mcp.materializar import _materializar
 from geo_copilot.platform.mcp.paginar import PlanDePaginas, completar, preparar
 from geo_copilot.platform.mcp.referencias import (
+    _bbox_escrito,
     _limitar,
     _resolver_geo,
     en_orden_del_resultado,
     procedencia_breve,
     solo_rectangulo,
 )
-from geo_copilot.platform.mcp.topes import fuera_de_tope, tamano
+from geo_copilot.platform.mcp.topes import ancho_de, fuera_de_tope, tamano
 from geo_copilot.platform.mcp.topes import vertices as _vertices
 
 if TYPE_CHECKING:
@@ -75,7 +77,7 @@ async def ejecutar_tool(hub: McpHub, cfg: ServerConfig, tool: str, est: EstadoTo
     puestos = {f for k, v in pedidos.items()
                if isinstance(v, str) and k in args and args[k] is not v and (f := _firma(args[k]))}
     out = await _llamar(hub, con, cfg, tool, est, working, args, decl=decl, titulo=titulo, puestos=puestos,
-                        paginas=paginas)
+                        paginas=paginas, zonas=_zonas_puestas(est, pedidos, working, args))
     if cambiados := {k: v for k, v in args.items() if sin_fijos.get(k, object()) != v}:
         # la traza mostraba `geometria: False` (lo que pidió el LLM) cuando salió `True` (2026-11-02)
         out.args_enviados = {**pedidos, **cambiados}
@@ -104,16 +106,39 @@ def _zonas_usadas(est: EstadoTool, pedidos: dict, working: dict, enviados: dict 
     V5 (capas globales): «¿qué coberturas hay en Chía?» se midió con `viewport` (2 629 km²: lo visible) y
     el agente lo presentó como Chía (80 km²). La geometría resuelta no dice de dónde salió: esto sí.
     """
-    capas = {c.get("id"): c.get("name") for c in ((working.get("map_context") or {}).get("layers") or [])}
+    capas = _nombres_de_capas(working)
     salida = []
     for nombre, spec in (((est.geo or {}).get("inputs") or {}) if est.geo else {}).items():
         valor = pedidos.get(nombre)
         if not isinstance(valor, str):
             continue
-        v = valor.strip()
-        quien = _ZONAS.get(v) or (f"la capa «{capas[v]}»" if capas.get(v) else f"la capa `{v}`")
+        quien = _quien(valor.strip(), capas)
         enviado = (enviados or {}).get(nombre)
         salida.append(f"`{nombre}` = {quien}{_tamano(enviado, spec, enviados)}{_solo_su_rectangulo(spec, enviado)}")
+    return salida
+
+
+def _nombres_de_capas(working: dict) -> dict:
+    return {c.get("id"): c.get("name") for c in ((working.get("map_context") or {}).get("layers") or [])}
+
+
+def _quien(v: str, capas: dict) -> str:
+    return _ZONAS.get(v) or (f"la capa «{capas[v]}»" if capas.get(v) else f"la capa `{v}`")
+
+
+def _zonas_puestas(est: EstadoTool, pedidos: dict, working: dict, enviados: dict) -> list[Zona]:
+    """Las zonas cuya geometría puso el NÚCLEO (el LLM pasó una referencia): con ellas se mide si la
+    capa que devuelva el servicio se sale de lo consultado (`fuera_de_zona`)."""
+    capas = _nombres_de_capas(working)
+    salida = []
+    for nombre, spec in (((est.geo or {}).get("inputs") or {}) if est.geo else {}).items():
+        valor, enviado = pedidos.get(nombre), enviados.get(nombre)
+        if not (isinstance(valor, str) and isinstance(enviado, (dict, list))):
+            continue
+        escrito = _bbox_escrito(valor) is not None  # cuatro números: no es una capa con la que recortar
+        salida.append(Zona(nombre, "" if escrito else valor.strip(),
+                           "el rectángulo pedido" if escrito else _quien(valor.strip(), capas), enviado,
+                           ancho_de(spec, enviados)))
     return salida
 
 
@@ -185,7 +210,7 @@ def _argumentos_desconocidos(est: EstadoTool, args: dict) -> str | None:
 async def _llamar(hub: McpHub, con: McpConnection, cfg: ServerConfig, tool: str, est: EstadoTool,
                   working: dict, args: dict, *, decl: dict | None = None,
                   titulo: str | None = None, puestos: set[tuple] | None = None,
-                  paginas: PlanDePaginas | None = None) -> ToolOutcome:
+                  paginas: PlanDePaginas | None = None, zonas: list[Zona] | None = None) -> ToolOutcome:
     try:
         res = await con.call_tool(tool, args)
     except McpError as exc:
@@ -220,7 +245,7 @@ async def _llamar(hub: McpHub, con: McpConnection, cfg: ServerConfig, tool: str,
     if isinstance(sc, dict) and sc.get("geo_result") == "1":
         if paginas is not None:  # PR 7: la capa entera, si la fuente dice que hay más
             sc = await completar(con, tool, args, sc, paginas, normalizar)
-        return await _materializar(cfg, tool, sc, working, args, titulo=titulo)
+        return await _materializar(cfg, tool, sc, working, args, titulo=titulo, zonas=zonas)
     # error de la tool: `{"error"}` o, con el kit nuevo, `{"error", "codigo"[, "reintentar_en_s"]}`
     if isinstance(sc, dict) and "error" in sc and set(sc) <= {"error", "codigo", "reintentar_en_s"}:
         codigo = sc["codigo"] if isinstance(sc.get("codigo"), str) else None
@@ -237,7 +262,7 @@ async def _llamar(hub: McpHub, con: McpConnection, cfg: ServerConfig, tool: str,
             return ToolOutcome(_limitar(f"[{cfg.id}] la consulta respondió, pero la geometría declarada no "
                                         f"cuadra: {exc}. No se dibujó nada."), success=False)
         if gr is not None:
-            return await _materializar(cfg, tool, gr, working, args, titulo=titulo)
+            return await _materializar(cfg, tool, gr, working, args, titulo=titulo, zonas=zonas)
 
     return _resultado_g0(cfg, sc, textos)
 
