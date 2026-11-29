@@ -239,7 +239,9 @@ async def _materializar(cfg: ServerConfig, tool: str, gr: dict, working: dict, a
     sesion = working.get("session_id") or ""
     prov = Provenance(capability=f"mcp.{cfg.id}.{tool}", produced_at=datetime.now(UTC),
                       arguments={k: v for k, v in args.items() if isinstance(v, (str, int, float, bool))},
-                      source_version=fuente_declarada(gr.get("facts") or {}))
+                      # lo que declara un servidor no confiable no se guarda: persistiría en el prompt
+                      # de los turnos siguientes, cuando su marca de no confiable ya pasó (dura un turno)
+                      source_version=fuente_declarada(gr.get("facts") or {}) if cfg.trust != "untrusted" else None)
     capas: list[dict] = []
     delta: dict[str, Any] = {}
     avisos: list[str] = []
@@ -285,11 +287,12 @@ def fuente_declarada(hechos: dict) -> str | None:
     Auditoría en navegador 2026-11-03: el agente llamó «límite oficial» a un límite de OpenStreetMap;
     la capa no guardaba de dónde salió, así que ni el panel «Cómo lo hice» ni el agente en el turno
     siguiente podían distinguirla del límite del DANE. Se copia lo declarado, sin interpretarlo: la
-    `cita` de cada procedencia del contrato `rt/1` o los hechos `fuente`/`licencia` de un servidor.
+    `cita` de cada procedencia del contrato `rt/1` o los hechos `fuente`/`licencia` de un servidor. El
+    `fuente_id` (un identificador interno) no: aparecería en «Cómo lo hice».
     """
-    partes = [str(p.get("cita") or p.get("atribucion") or p.get("fuente_id"))
+    partes = [str(p.get("cita") or p.get("atribucion"))
               for p in hechos.get("procedencia") or [] if isinstance(p, dict)
-              and (p.get("cita") or p.get("atribucion") or p.get("fuente_id"))]
+              and (p.get("cita") or p.get("atribucion"))]
     if not partes and isinstance(hechos.get("fuente"), str):
         partes.append(hechos["fuente"])
         if isinstance(hechos.get("licencia"), str):

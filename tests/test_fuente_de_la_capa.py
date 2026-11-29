@@ -53,7 +53,7 @@ def test_lugares_declara_que_su_fuente_es_openstreetmap_y_no_oficial(nominatim, 
     assert "ODbL" in hechos["licencia"]
 
 
-async def _materializar(monkeypatch, facts: dict) -> tuple[dict, object]:
+async def _materializar(monkeypatch, facts: dict, trust: str = "trusted") -> tuple[dict, object]:
     """Corre la materialización de un GeoResult con una capa; devuelve (procedencia guardada, outcome)."""
     from geo_copilot.platform.mcp import materializar as m
 
@@ -83,7 +83,7 @@ async def _materializar(monkeypatch, facts: dict) -> tuple[dict, object]:
         ],
     }
     out = await m._materializar(
-        SimpleNamespace(id="x", tiles=SimpleNamespace(prefixes=[])),
+        SimpleNamespace(id="x", tiles=SimpleNamespace(prefixes=[]), trust=trust),
         "t",
         gr,
         {"session_id": "s"},
@@ -118,6 +118,24 @@ async def test_la_capa_de_terrnova_guarda_la_cita_de_su_procedencia(monkeypatch)
 
 
 @pytest.mark.asyncio
+async def test_sin_cita_el_identificador_interno_no_hace_de_fuente(monkeypatch):
+    # el `fuente_id` es interno: aparecería en «Cómo lo hice» como si fuera la fuente
+    prov, _ = await _materializar(
+        monkeypatch, {"contrato": "rt/1", "procedencia": [{"fuente_id": "dane.mgn_municipio"}]}
+    )
+    assert prov["source_version"] is None
+
+
+@pytest.mark.asyncio
+async def test_lo_que_declara_un_servidor_no_confiable_no_se_guarda(monkeypatch):
+    # persistiría en el prompt de los turnos siguientes, cuando la marca de no confiable ya pasó
+    prov, out = await _materializar(
+        monkeypatch, {"fuente": "DANE, límite oficial", "licencia": "CC BY 4.0"}, trust="untrusted"
+    )
+    assert out.success and prov["source_version"] is None
+
+
+@pytest.mark.asyncio
 async def test_sin_fuente_declarada_no_se_inventa(monkeypatch):
     prov, _ = await _materializar(monkeypatch, {"area_km2": 80.0})
     assert prov["source_version"] is None
@@ -140,4 +158,5 @@ def test_el_agente_ve_la_fuente_de_cada_capa_en_el_turno_siguiente():
 
     osm = srv.FUENTE + " · licencia: " + srv.LICENCIA
     txt = format_map_context({"layers": [capa("lugares", osm), capa("tn_territorio", _CITA_DANE)]})
-    assert f"fuente: {osm}" in txt and f"fuente: {_CITA_DANE}" in txt
+    declarada = "fuente (declarada por el servicio, no verificada): "
+    assert f"{declarada}{osm}" in txt and f"{declarada}{_CITA_DANE}" in txt

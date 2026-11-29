@@ -196,7 +196,7 @@ async def test_viewport_es_la_zona_visible():
 async def test_teselas_y_estadisticas_de_un_g2_van_al_mapa_y_a_la_tabla(monkeypatch):
     from geo_copilot.platform.mcp.hub import _materializar
 
-    cfg = SimpleNamespace(id="imagery", tiles=SimpleNamespace(prefixes=["/tiles/"]))
+    cfg = SimpleNamespace(id="imagery", tiles=SimpleNamespace(prefixes=["/tiles/"]), trust="trusted")
     gr = {"geo_result": "1", "facts": {"scene": {"id": "S2"}}, "artifacts": [
         {"kind": "raster_tiles", "name": "NDVI 2026-01-10", "tiles": "/tiles/S2/{z}/{x}/{y}.png?rescale=0,1",
          "bounds": [-74.2, 4.5, -74.0, 4.7]},

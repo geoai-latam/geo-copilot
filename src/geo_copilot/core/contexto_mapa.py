@@ -103,10 +103,12 @@ def _fuente(lyr: dict) -> str:
     """La fuente y licencia que declaró quien sirvió la capa (`source_version` de su procedencia).
 
     Auditoría en navegador 2026-11-03: una capa de OpenStreetMap y otra del DANE se veían iguales
-    («origen mcp.…»), y el agente llamó «límite oficial» a la de OSM.
+    («origen mcp.…»), y el agente llamó «límite oficial» a la de OSM. Es texto del servidor (y vuelve
+    en el `map_context` que manda el cliente) que persiste turno a turno: se dice que es lo DECLARADO,
+    no un hecho verificado (revisión 2026-11-29).
     """
     fuente = (lyr.get("origin") or {}).get("source_version")
-    return f"; fuente: {str(fuente)[:300]}" if fuente else ""
+    return f"; fuente (declarada por el servicio, no verificada): {str(fuente)[:300]}" if fuente else ""
 
 
 #: Capas con detalle completo en el prompt (las demás van en una línea: id, nombre, estado) y campos
