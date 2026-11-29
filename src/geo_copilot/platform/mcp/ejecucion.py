@@ -49,6 +49,10 @@ async def ejecutar_tool(hub: McpHub, cfg: ServerConfig, tool: str, est: EstadoTo
     args, problema = await _resolver_geo(est, working, pedidos)
     if problema:
         return ToolOutcome(problema, success=False)
+    if tope := fuera_de_tope(hub, est, pedidos, _con_fijos(cfg, est, args)):
+        # medido sobre lo que de verdad se enviaría (la unión de la capa): pasarse lo cobra y lo rechaza;
+        # antes de la aprobación, para no pedirle al usuario aprobar una llamada que no se va a hacer
+        return ToolOutcome(tope, success=False)
     contaminado = sorted(set(working.get(_CLAVE_NO_CONFIABLES) or []) - {cfg.id})
     if graph is not None:
         rechazo = await _aprobacion(graph, cfg, est, pedidos, working, tras_no_confiables=contaminado)
@@ -67,9 +71,6 @@ async def ejecutar_tool(hub: McpHub, cfg: ServerConfig, tool: str, est: EstadoTo
         return ToolOutcome(desconocidos, success=False)
     sin_fijos = dict(args)
     args = _con_fijos(cfg, est, args)
-    if tope := fuera_de_tope(hub, est, pedidos, args):
-        # medido sobre lo que de verdad se enviaría (la unión de la capa): pasarse lo cobra y lo rechaza
-        return ToolOutcome(tope, success=False)
     puestos = {f for k, v in pedidos.items()
                if isinstance(v, str) and k in args and args[k] is not v and (f := _firma(args[k]))}
     out = await _llamar(hub, con, cfg, tool, est, working, args, decl=decl, titulo=titulo, puestos=puestos)

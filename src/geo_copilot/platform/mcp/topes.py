@@ -93,7 +93,7 @@ def _lineas(geoms: list) -> Any:
     from shapely.geometry import MultiLineString
     from shapely.ops import linemerge
 
-    partes = [p for g in geoms for p in (getattr(g, "geoms", None) or [g])]
+    partes = [p for g in geoms for p in (getattr(g, "geoms", None) or [g]) if not p.is_empty]
     return linemerge(MultiLineString([list(p.coords) for p in partes]))
 
 
@@ -103,7 +103,7 @@ def una_geometria(fc: dict, tipos: list[str], nombre: str = "", entradas: dict |
     from shapely.geometry import mapping, shape
     from shapely.ops import unary_union
 
-    geoms = [shape(f["geometry"]) for f in fc.get("features", []) if f.get("geometry")]
+    geoms = [g for f in fc.get("features", []) if f.get("geometry") and not (g := shape(f["geometry"])).is_empty]
     if not geoms:
         return None, "no tiene geometrías"
     if all(g.geom_type in ("LineString", "MultiLineString") for g in geoms):

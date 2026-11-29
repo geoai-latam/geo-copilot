@@ -164,3 +164,22 @@ async def test_una_linea_en_poligono_nombra_el_corredor(catalogo):
     linea = {"type": "LineString", "coordinates": [[-73.95, 4.7], [-73.9, 4.72]]}
     out = await ejecutar_tool(hub, cfg, TOOL, est, _working(_capa(linea)), {"poligono": "ds_1"})
     assert recibidos == [] and "`corredor` (con `ancho_m`)" in out.observation
+
+
+@pytest.mark.asyncio
+async def test_fuera_de_tope_no_pide_aprobacion_de_una_llamada_que_no_se_hara(catalogo):
+    # tras leer un servicio no confiable, llamar a otro pide aprobación; si la zona no cabe, ni se pregunta
+    hub, cfg, est, recibidos = _hub(catalogo)
+    working = {**_working(_capa(_circulo(500))), "mcp_no_confiables_en_el_turno": ["otro"]}
+    out = await ejecutar_tool(hub, cfg, TOOL, est, working, {"poligono": "ds_1"},
+                              graph=SimpleNamespace(hitl_manager=None))
+    assert recibidos == [] and "hasta 500" in out.observation and "aprobación" not in out.observation
+
+
+@pytest.mark.asyncio
+async def test_un_tramo_vacio_en_la_capa_no_rompe_la_union(catalogo):
+    hub, cfg, est, recibidos = _hub(catalogo)
+    linea = {"type": "LineString", "coordinates": [[-73.95, 4.7], [-73.9, 4.72]]}
+    fc = _capa(linea, {"type": "LineString", "coordinates": []})
+    out = await ejecutar_tool(hub, cfg, TOOL, est, _working(fc), {"corredor": "ds_1", "ancho_m": 1000})
+    assert len(recibidos) == 1 and recibidos[0]["corredor"]["type"] == "LineString", out.observation
