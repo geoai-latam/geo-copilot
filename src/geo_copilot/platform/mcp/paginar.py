@@ -20,8 +20,8 @@ from typing import TYPE_CHECKING, Any
 from geo_copilot.core.logging import get_logger
 from geo_copilot.platform.mcp.capa_rt1 import (
     CLAVE_ELEMENTO,
+    IndiceDeFilas,
     elementos_del_sobre,
-    fila_del_rasgo,
     total_declarado,
 )
 from geo_copilot.platform.mcp.config import PaginarPolicy, ServerConfig
@@ -106,21 +106,50 @@ def _creditos(gr: dict) -> float:
 
 
 class _Capa:
-    """Lo acumulado: los rasgos con su puntero a `elementos` (ya desplazado), sin repetidos."""
+    """Lo acumulado: las filas de `elementos` de todas las páginas y los rasgos con su puntero (ya
+    desplazado a la lista unida), sin repetidos.
+
+    Se cuentan las FILAS contra el total, no los rasgos: un elemento sin ubicación no tiene rasgo
+    (Bucaramanga, `ideam_captaciones_municipio`: 288 filas y 168 rasgos) y contar rasgos pedía una
+    página de más y decía «incompleta» de una capa que ya estaba entera.
+    """
 
     def __init__(self) -> None:
         self.rasgos: list[dict] = []
         self.elementos: list = []
         self.vistos: set[str] = set()
+        self._filas_vistas: dict[str, int] = {}
+
+    @property
+    def cuantos(self) -> int:
+        return max(len(self.rasgos), len(self.elementos))
+
+    def _sumar_filas(self, elementos: list) -> list[int]:
+        """Dónde queda cada fila de la página en la lista unida (una que ya llegó no se repite)."""
+        destino: list[int] = []
+        de_esta: dict[str, int] = {}
+        for fila in elementos:
+            huella = json.dumps(fila, sort_keys=True, ensure_ascii=False, default=str)
+            if huella in self._filas_vistas:  # ya llegó en otra página
+                destino.append(self._filas_vistas[huella])
+                continue
+            de_esta.setdefault(huella, len(self.elementos))
+            destino.append(len(self.elementos))
+            self.elementos.append(fila)
+        self._filas_vistas.update(de_esta)
+        return destino
 
     def sumar(self, fc: dict, elementos: list | None) -> int:
-        """Añade una página; devuelve cuántos rasgos nuevos trajo."""
-        nuevos = 0
+        """Añade una página; devuelve cuántas filas o rasgos nuevos trajo."""
+        antes = len(self.elementos)
+        destino = self._sumar_filas(elementos or [])
+        indice, nuevos = IndiceDeFilas(elementos), len(self.elementos) - antes
         for j, f in enumerate(fc.get("features") or []):
             if not isinstance(f, dict):
                 continue
             props = f.get("properties") or {}
-            fila, por_puntero = fila_del_rasgo(props, j, elementos)
+            i, por_puntero = indice.ubicar(props, j)
+            fila = (elementos or [])[i] if i is not None else None
             huella = json.dumps([f.get("geometry"), fila if fila is not None else props], sort_keys=True,
                                 default=str)
             if huella in self.vistos:
@@ -128,10 +157,8 @@ class _Capa:
             self.vistos.add(huella)
             # el puntero se desplaza a la lista unida; uno que no apunta a nada se quita (apuntaría a otra fila)
             props = {k: v for k, v in props.items() if k != CLAVE_ELEMENTO}
-            if por_puntero:
-                props[CLAVE_ELEMENTO] = len(self.elementos)
-            if fila is not None:
-                self.elementos.append(fila)
+            if por_puntero and i is not None:
+                props[CLAVE_ELEMENTO] = destino[i]
             self.rasgos.append({**f, "properties": props})
             nuevos += 1
         return nuevos
@@ -148,8 +175,8 @@ async def completar(con: McpConnection, tool: str, args: dict, gr: Any, plan: Pl
     capa = _Capa()
     capa.sumar(primera[1], elementos_del_sobre(hechos))
     paginas, creditos, motivo = 1, _creditos(gr), None
-    while len(capa.rasgos) < total and motivo is None:
-        motivo = _sin_presupuesto(plan.pol, paginas, len(capa.rasgos), creditos, _creditos(gr))
+    while capa.cuantos < total and motivo is None:
+        motivo = _sin_presupuesto(plan.pol, paginas, capa.cuantos, creditos, _creditos(gr))
         if motivo:
             break
         paginas += 1
@@ -190,9 +217,11 @@ async def _pagina(con: McpConnection, tool: str, args: dict, normalizar: Callabl
 
 
 def _unido(gr: dict, art: dict, capa: _Capa, total: int, paginas: int, creditos: float, motivo: str | None) -> dict:
-    n = len(capa.rasgos)
+    n = capa.cuantos
     cuenta = f"{n:,} de {total:,}".replace(",", ".")
     detalle = f"{paginas} página{'s' if paginas != 1 else ''}, {creditos:g} créditos"
+    if (sin_rasgo := len(capa.elementos) - len(capa.rasgos)) > 0:
+        detalle += f"; {f'{sin_rasgo:,}'.replace(',', '.')} sin ubicación: están en los hechos, no en el mapa"
     if n >= total:
         aviso = (f"[Núcleo] capa completa: {cuenta} ({detalle}). Las páginas que piden los avisos de la fuente "
                  "ya están todas en la capa: no las pidas")

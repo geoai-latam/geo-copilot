@@ -280,11 +280,13 @@ async def _materializar(cfg: ServerConfig, tool: str, gr: dict, working: dict, a
     hechos = gr.get("facts") or {}
     delta: dict[str, Any] = {}
     avisos: list[str] = [str(a) for a in gr.get(AVISOS_DEL_NUCLEO) or []]
-    capas, tabla, fallidas, unidos = await _cargar_artefactos(cfg, tool, gr, working, prov, store, sesion,
-                                                              delta, avisos, titulo=titulo)
+    capas, tabla, fallidas, (unidos, fuera) = await _cargar_artefactos(cfg, tool, gr, working, prov, store,
+                                                                       sesion, delta, avisos, titulo=titulo)
     if capas and unidos:
-        # las filas ya son las columnas de la capa: en los hechos, solo cuántas son y dónde están
-        hechos = hechos_sin_filas(hechos, str(capas[0].get("name")), int(capas[0].get("feature_count") or 0))
+        # las filas ya son las columnas de la capa: en los hechos, solo cuántas son y dónde están (y,
+        # aparte, las que no tienen ubicación y no están en la capa)
+        hechos = hechos_sin_filas(hechos, str(capas[0].get("name")), int(capas[0].get("feature_count") or 0),
+                                  fuera)
         gr = {**gr, "facts": hechos}
     capa_fc: dict | None = None
     if capas and (capas[0].get("feature_count") or 0) <= 5000 and store is not None:
@@ -300,20 +302,23 @@ async def _materializar(cfg: ServerConfig, tool: str, gr: dict, working: dict, a
 
 async def _cargar_artefactos(cfg: ServerConfig, tool: str, gr: dict, working: dict, prov: Any, store: Any,
                              sesion: str, delta: dict, avisos: list[str], *, titulo: str | None
-                             ) -> tuple[list[dict], list | None, list[dict], int]:
-    """(capas, filas de tabla, artefactos fallidos, rasgos que tomaron sus atributos del sobre)."""
+                             ) -> tuple[list[dict], list | None, list[dict], tuple[int, list]]:
+    """(capas, filas de tabla, artefactos fallidos, (rasgos que tomaron sus atributos del sobre, filas
+    del sobre sin rasgo))."""
     capas: list[dict] = []
     fallidas: list[dict] = []
     tabla: list | None = None
     hechos = gr.get("facts") or {}
     usados = nombres_en_uso(working)
     primera, unidos = True, 0
+    fuera: list = []
     for art in gr.get("artifacts") or []:
         nombre = str(art.get("name") or f"{cfg.id} · {tool}")
         if art.get("kind") in _SALIDAS_DE_CAPA:
-            art, nombre, n = _capa_preparada(art, nombre, hechos, titulo if primera else None, primera,
-                                             usados, avisos)
+            art, nombre, n, sin_rasgo = _capa_preparada(art, nombre, hechos, titulo if primera else None,
+                                                        primera, usados, avisos)
             unidos += n
+            fuera = sin_rasgo if primera else fuera
             primera = False
         try:
             capa, filas = await _cargar_artefacto(cfg, art, nombre, store, sesion, prov, delta, avisos)
@@ -328,18 +333,23 @@ async def _cargar_artefactos(cfg: ServerConfig, tool: str, gr: dict, working: di
             usados.add(str(capa.get("name") or nombre).strip().casefold())
         if filas is not None:
             tabla = filas
-    return capas, tabla, fallidas, unidos
+    return capas, tabla, fallidas, (unidos, fuera)
 
 
 def _capa_preparada(art: dict, nombre: str, hechos: dict, titulo: str | None, primera: bool,
-                    usados: set[str], avisos: list[str]) -> tuple[dict, str, int]:
-    """(el artefacto con los atributos unidos, su nombre en el mapa, cuántos rasgos se unieron): el título del LLM o el de la fuente
-    con su zona, la marca de muestra (solo la primera capa) y « (2)» si ya hay una capa que se llama así."""
+                    usados: set[str], avisos: list[str]) -> tuple[dict, str, int, list]:
+    """(el artefacto con los atributos unidos, su nombre en el mapa, cuántos rasgos se unieron, las filas sin
+    rasgo): el título del LLM o el de la fuente con su zona, la marca de muestra (solo la primera capa) y
+    « (2)» si ya hay una capa que se llama así."""
     recibidos, unidos = None, 0
+    fuera: list = []
     if art.get("kind") == "feature_collection":
-        data, unidos = unir_atributos(art.get("data"), elementos_del_sobre(hechos))
+        elementos = elementos_del_sobre(hechos)
+        data, unidos, fuera = unir_atributos(art.get("data"), elementos)
         art = {**art, "data": data}
-        recibidos = len((data or {}).get("features") or []) if isinstance(data, dict) else None
+        # lo recibido son las filas (un elemento sin ubicación no tiene rasgo, pero llegó)
+        recibidos = (len(elementos) if elementos else
+                     len((data or {}).get("features") or []) if isinstance(data, dict) else None)
     nombre = titulo or nombre_descriptivo(nombre, hechos)
     if primera and (muestra := marca_rt1(hechos, recibidos) if es_rt1(hechos) else _marca_de_muestra(hechos)):
         # V5 (archivos): el agente trajo 10 de 22.387 lotes, los analizó y dio su promedio como el de
@@ -348,7 +358,7 @@ def _capa_preparada(art: dict, nombre: str, hechos: dict, titulo: str | None, pr
     unico = nombre_unico(nombre, usados)
     if unico != nombre:
         avisos.append(f"ya había una capa «{nombre}» en el mapa: esta se llama «{unico}» (nómbrala así)")
-    return art, unico, unidos
+    return art, unico, unidos, fuera
 
 
 def fuente_declarada(hechos: dict) -> str | None:

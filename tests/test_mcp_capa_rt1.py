@@ -135,8 +135,8 @@ def test_unir_atributos_respeta_lo_que_el_rasgo_ya_traia_y_los_punteros_invalido
         {"type": "Feature", "geometry": None, "properties": {"elemento": 1, "propio": "x"}},
         {"type": "Feature", "geometry": None, "properties": {"elemento": 9}},
         {"type": "Feature", "geometry": None, "properties": {"elemento": True}}]}
-    unida, n = unir_atributos(fc, [{"a": 0}, {"a": 1, "lista": [1, 2]}])
-    assert n == 1
+    unida, n, fuera = unir_atributos(fc, [{"a": 0}, {"a": 1, "lista": [1, 2]}])
+    assert n == 1 and fuera == [{"a": 0}]
     assert unida["features"][0]["properties"] == {"a": 1, "lista": "[1, 2]", "propio": "x"}
     assert unida["features"][1]["properties"] == {"elemento": 9}  # fuera de rango: como vino
     assert unida["features"][2]["properties"] == {"elemento": True}
@@ -147,8 +147,8 @@ def test_un_rasgo_que_ya_trae_su_fila_cuenta_como_unido():
     fc = {"type": "FeatureCollection", "features": [
         {"type": "Feature", "geometry": None, "properties": {"a": 0, "b": "x"}},
         {"type": "Feature", "geometry": None, "properties": {"a": 7}}]}
-    unida, n = unir_atributos(fc, [{"a": 0, "b": "x"}, {"a": 1}])
-    assert n == 1 and unida["features"] == fc["features"]  # el segundo no es su fila: no cuenta
+    unida, n, fuera = unir_atributos(fc, [{"a": 0, "b": "x"}, {"a": 1}])
+    assert n == 1 and fuera == [{"a": 1}] and unida["features"] == fc["features"]  # el segundo no es su fila: no cuenta
 
 
 def test_total_y_marca_salen_del_sobre():

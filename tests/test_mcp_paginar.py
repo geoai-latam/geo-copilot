@@ -195,3 +195,41 @@ async def test_no_se_fia_de_truncado_y_para_en_una_pagina_repetida(store):
     out = await h.ejecutar_tool(hub, cfg, TOOL, est, {"session_id": "s"}, {"municipio_divipola": "25175"})
     assert len(llamadas) == 2 and len(la_capa(store)) == 100
     assert "la página 2 no trajo elementos nuevos" in out.observation
+
+
+def _captaciones(n: int, sin_punto: set[int]) -> dict:
+    """Como `ideam_captaciones_municipio` con `geometria: true` (Bucaramanga, 2026-11-29: 288 elementos y 168
+    rasgos): los rasgos traen sus atributos y no hay rasgo para un elemento sin ubicación."""
+    filas = [{"id_captacion": i, "autoridad": "CDMB"} for i in range(n)]
+    return {"contrato": "rt/1", "estado": "encontrado", "zona_usada": {"nombre": "BUCARAMANGA"},
+            "datos": {"total": n, "elementos": filas},
+            "procedencia": [{"completitud": {"vistos": n, "total": n, "truncado": False}}],
+            "geo_result": {"geo_result": "1", "facts": {}, "artifacts": [{
+                "kind": "feature_collection", "name": "captaciones", "crs": "EPSG:4326",
+                "data": {"type": "FeatureCollection", "features": [
+                    {"type": "Feature", "geometry": {"type": "Point", "coordinates": [-73.1 + i / 1e3, 7.1]},
+                     "properties": dict(filas[i])} for i in range(n) if i not in sin_punto]}}]}}
+
+
+@pytest.mark.asyncio
+async def test_los_elementos_sin_ubicacion_no_piden_otra_pagina_ni_se_pierden(store):
+    hub, cfg, est, llamadas = con_paginas(lambda a: _captaciones(6, {1, 4}))
+    out = await h.ejecutar_tool(hub, cfg, TOOL, est, {"session_id": "s"}, {"municipio_divipola": "68001"})
+    assert len(llamadas) == 1  # las 6 filas llegaron: no hay página que pedir
+    feats = la_capa(store)
+    assert [f["properties"]["id_captacion"] for f in feats] == [0, 2, 3, 5]
+    assert "muestra" not in out.delta["result_layer_ref"]["name"]  # está entera: 2 no tienen punto
+    assert "capa completa: 6 de 6 (1 página, 0 créditos; 2 sin ubicación: están en los hechos, no en el mapa)" in out.observation
+    # las dos sin punto no están en la capa: siguen en los hechos, aparte
+    assert out.facts["datos"]["elementos_sin_ubicacion"] == [{"id_captacion": 1, "autoridad": "CDMB"},
+                                                           {"id_captacion": 4, "autoridad": "CDMB"}]
+    assert "4 elementos: están en la capa" in out.observation
+
+
+@pytest.mark.asyncio
+async def test_sin_paginar_los_sin_ubicacion_tampoco_se_pierden(store):
+    hub, cfg, est, _ = hub_con([_captaciones(6, {0})])
+    out = await h.ejecutar_tool(hub, cfg, TOOL, est, {"session_id": "s"}, {"municipio_divipola": "68001"})
+    assert "muestra" not in out.delta["result_layer_ref"]["name"]
+    assert out.facts["datos"]["elementos_sin_ubicacion"] == [{"id_captacion": 0, "autoridad": "CDMB"}]
+    assert len(la_capa(store)) == 5
