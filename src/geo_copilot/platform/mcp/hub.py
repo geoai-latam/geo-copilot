@@ -50,6 +50,7 @@ from geo_copilot.platform.mcp.materializar import (  # noqa: F401
     _marca_de_muestra,
     _materializar,
 )
+from geo_copilot.platform.mcp.paginar import pista_de_paginas
 from geo_copilot.platform.mcp.pins import (  # noqa: F401
     MemoryPinStore,
     PinStore,
@@ -259,6 +260,7 @@ class McpHub:
             # SELECT» y, junto a herramientas de «educación» de un catálogo remoto, el agente concluía que
             # no tenía las sedes educativas que esta fuente sí tiene (navegador, 2026-11-02).
             desc = f"[Qué contiene «{cfg.id}», según su administrador: {cfg.description.strip()}] {desc}"
+        desc += pista_de_paginas(cfg, est)
         esquema = tool.inputSchema if isinstance(tool.inputSchema, dict) else {}
         if esquema.get("type") != "object":
             esquema = {"type": "object", "properties": {}}
