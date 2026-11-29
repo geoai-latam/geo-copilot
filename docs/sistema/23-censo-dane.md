@@ -1,6 +1,6 @@
 # 23 · Censo 2018 del DANE (CNPV + MGN) — `dane-mcp`
 
-«¿Cuánta gente vive en Chía?», «¿cuántas personas viven en la localidad de Chapinero?», «¿qué manzanas no
+«¿Cuántas personas censó el DANE en Chía en 2018?», «¿cuántas personas viven en la localidad de Chapinero?», «¿qué manzanas no
 tienen alcantarillado?». `dane-mcp` (`services/dane_mcp/`, puerto 9920) une el **Censo Nacional de Población
 y Vivienda 2018** al **Marco Geoestadístico Nacional**.
 
@@ -22,7 +22,11 @@ Las cifras son de 2018 (población CENSADA), no proyecciones; lo del MGN 2025 se
   El FeatureServer del MGN falla al consultar manzanas; el WFS no.
 - Los nombres y algunas claves llegan con la codificación rota (UTF-8 leído como Latin-1): se reparan.
 - La población rural DISPERSA no vive en manzanas: la suma de manzanas de Bogotá es 7 136 912; el total del
-  municipio, 7 181 469. Por eso «¿cuánta gente vive en X?» va por `dane_municipios`.
+  municipio, 7 181 469. Por eso el total censado de un municipio va por `dane_municipios`.
+- Lo censado en 2018 no es la población de hoy: la de un año posterior es la proyección del DANE, que este
+  servicio no tiene. La descripción de `dane_municipios` lo dice como hecho (antes decía que respondía
+  «¿cuánta gente vive en X?» y, con las proyecciones conectadas en Terrnova, el agente mezclaba las dos
+  cifras; auditoría en navegador 2026-11-03).
 
 ## Verdades
 
