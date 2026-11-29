@@ -31,8 +31,8 @@ def con_paginas(respuestas, *, maximo: int = 1000, **pol):
     hub, cfg, est, llamadas = hub_con(respuestas)
     cfg.policy.paginar = PaginarPolicy(no_si=["divipolas"], **pol)
     est.esquema = {"type": "object", "properties": {
-        "municipio_divipola": {"type": "string"}, "pagina": {"type": "integer", "minimum": 1},
-        "por_pagina": {"type": "integer", "minimum": 1, "maximum": maximo},
+        "municipio_divipola": {"type": "string"}, "pagina": {"type": "integer", "minimum": 1, "default": 1},
+        "por_pagina": {"type": "integer", "minimum": 1, "maximum": maximo, "default": 50},
         "divipolas": {"type": "array", "items": {"type": "string"}}}}
     return hub, cfg, est, llamadas
 
@@ -89,6 +89,31 @@ async def test_si_el_llm_pide_una_pagina_se_hace_solo_eso(store):
     assert llamadas == [{"municipio_divipola": "25175", "pagina": 2}]  # sin por_pagina añadido
     assert out.delta["result_layer_ref"]["name"].endswith("(muestra: 50 de 135)")
     assert "capa completa" not in out.observation and "capa incompleta" not in out.observation
+
+
+@pytest.mark.asyncio
+async def test_pasar_los_valores_por_defecto_es_no_pedir_nada(store):
+    hub, cfg, est, llamadas = con_paginas(chia, maximo=100)
+    out = await h.ejecutar_tool(hub, cfg, TOOL, est, {"session_id": "s"},
+                                {"municipio_divipola": "25175", "pagina": 1, "por_pagina": 50})
+    assert [c.get("pagina") for c in llamadas] == [None, 2] and len(la_capa(store)) == 135
+    assert "capa completa: 135 de 135" in out.observation
+
+
+@pytest.mark.asyncio
+async def test_un_tamano_propio_del_llm_se_respeta(store):
+    hub, cfg, est, llamadas = con_paginas(lambda a: sobre("chia_p2"))
+    await h.ejecutar_tool(hub, cfg, TOOL, est, {"session_id": "s"}, {"municipio_divipola": "25175", "por_pagina": 10})
+    assert llamadas == [{"municipio_divipola": "25175", "por_pagina": 10}]
+
+
+def test_la_descripcion_dice_que_sin_pagina_viene_la_capa_entera():
+    from geo_copilot.platform.mcp.paginar import pista_de_paginas
+
+    _, cfg, est, _ = con_paginas(chia)
+    assert "trae la capa ENTERA" in pista_de_paginas(cfg, est) and "5.000 elementos" in pista_de_paginas(cfg, est)
+    est.geo = {"outputs": []}  # sin capa: nada que decir
+    assert pista_de_paginas(cfg, est) == ""
 
 
 @pytest.mark.asyncio

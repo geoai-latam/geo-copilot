@@ -43,22 +43,51 @@ class PlanDePaginas:
     por_pagina: int | None
 
 
-def preparar(cfg: ServerConfig, est: EstadoTool, pedidos: dict, args: dict) -> tuple[dict, PlanDePaginas | None]:
-    """(los argumentos de la primera llamada, el plan) si esta llamada se pagina; si no, (args, None)."""
-    pol = cfg.policy.paginar
+def _paginable(cfg: ServerConfig, est: EstadoTool) -> tuple[PaginarPolicy, dict] | None:
+    """(la política, las propiedades del esquema) si las capas de esta tool se paginan; si no, None."""
+    # getattr: los tests del juicio del LLM construyen la capacidad con un doble de la configuración
+    pol = getattr(getattr(cfg, "policy", None), "paginar", None)
     props = (est.esquema or {}).get("properties")
     salidas = (est.geo or {}).get("outputs") or []
     if pol is None or not isinstance(props, dict) or pol.pagina not in props:
-        return args, None
+        return None
     if not any(s in salidas for s in _SALIDAS_DE_CAPA):
-        return args, None  # la tool no produce una capa: no hay nada que completar
-    if any(k in pedidos for k in (pol.pagina, pol.por_pagina, *pol.no_si)):
+        return None  # la tool no produce una capa: no hay nada que completar
+    return pol, props
+
+
+def _pidio(pedidos: dict, arg: str, props: dict) -> bool:
+    """Si el LLM pidió `arg` con un valor propio: el `default` del esquema es lo mismo que no pasarlo."""
+    spec = props.get(arg)
+    spec = spec if isinstance(spec, dict) else {}
+    return arg in pedidos and not ("default" in spec and pedidos[arg] == spec["default"])
+
+
+def preparar(cfg: ServerConfig, est: EstadoTool, pedidos: dict, args: dict) -> tuple[dict, PlanDePaginas | None]:
+    """(los argumentos de la primera llamada, el plan) si esta llamada se pagina; si no, (args, None)."""
+    if (paginable := _paginable(cfg, est)) is None:
+        return args, None
+    pol, props = paginable
+    if _pidio(pedidos, pol.pagina, props) or _pidio(pedidos, pol.por_pagina, props) or any(
+            k in pedidos for k in pol.no_si):
         return args, None  # el LLM pidió algo concreto: se hace eso
+    args = {k: v for k, v in args.items() if k != pol.pagina}  # la primera página es la de por defecto
     maximo = (props.get(pol.por_pagina) or {}).get("maximum") if isinstance(props.get(pol.por_pagina), dict) else None
     if isinstance(maximo, int) and not isinstance(maximo, bool) and maximo > 0:
         tam = min(maximo, pol.max_elementos_capa)
         return {**args, pol.por_pagina: tam}, PlanDePaginas(pol, tam)
     return args, PlanDePaginas(pol, None)
+
+
+def pista_de_paginas(cfg: ServerConfig, est: EstadoTool) -> str:
+    """El hecho del cliente para la descripción de la tool: sin página ni tamaño, el núcleo trae la capa entera."""
+    if (paginable := _paginable(cfg, est)) is None:
+        return ""
+    pol, _ = paginable
+    tope = f"{pol.max_elementos_capa:,}".replace(",", ".")
+    return (f" [Núcleo:] si no pasas `{pol.pagina}` ni `{pol.por_pagina}`, el núcleo trae la capa ENTERA, en una "
+            f"sola capa (todas sus páginas, hasta {tope} elementos): pásalos solo si quieres una muestra o una "
+            "página concreta.")
 
 
 def _coleccion(gr: Any) -> tuple[dict, dict] | None:
