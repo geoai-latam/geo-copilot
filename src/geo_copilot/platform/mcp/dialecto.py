@@ -23,8 +23,8 @@ from geo_copilot.platform.mcp.referencias import _tipos_de_geometria, geo_inferi
 #: `divipola` (un código) no son una geometría que el núcleo ponga: los sigue escribiendo el LLM.
 _GEOMETRIA_DE = {"poligono": "Polygon", "corredor": "LineString"}
 
-#: Topes y argumento hermano que se copian al spec tal como los declara el servidor (aún no se
-#: aplican: el núcleo solo los lleva).
+#: Topes y argumento hermano que se copian al spec tal como los declara el servidor (los aplica
+#: `topes.py` antes de llamar).
 _COPIADOS = ("max_vertices", "max_lado_grados", "ancho")
 
 #: Si `_meta.geo` no trae el tope, el esquema lo puede traer en su extensión `x-terrnova-*`.
@@ -33,6 +33,20 @@ _EXTENSION = {"max_vertices": "x-terrnova-max-vertices", "max_lado_grados": "x-t
 
 def es_dialecto_terrnova(meta: Any) -> bool:
     return isinstance(meta, dict) and ("entrada" in meta or "salida" in meta)
+
+
+def ficha_de_fuente(meta: Any) -> dict[str, Any]:
+    """`{fuente, entradas}` de una tool de Terrnova (su `_meta` entero), o `{}` si no lo es.
+
+    Con eso el núcleo sabe qué herramientas consultan la MISMA fuente con otra entrada (el polígono, el
+    rectángulo, el punto): el hecho que necesita el LLM cuando la zona no cabe en una de ellas.
+    """
+    if not isinstance(meta, dict):
+        return {}
+    fuente = (meta.get("terranova") or {}).get("fuente") if isinstance(meta.get("terranova"), dict) else None
+    geo: dict = meta["geo"] if es_dialecto_terrnova(meta.get("geo")) else {}
+    tipos = tuple(e["tipo"] for e in geo.get("entrada") or [] if isinstance(e, dict) and isinstance(e.get("tipo"), str))
+    return {"fuente": fuente, "entradas": tipos} if isinstance(fuente, str) and fuente else {}
 
 
 def geo_de_servidor(meta: Any, esquema: Any) -> dict:

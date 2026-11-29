@@ -20,6 +20,8 @@ from geo_copilot.platform.mcp.referencias import (
     procedencia_breve,
     solo_rectangulo,
 )
+from geo_copilot.platform.mcp.topes import fuera_de_tope, tamano
+from geo_copilot.platform.mcp.topes import vertices as _vertices
 
 if TYPE_CHECKING:
     from geo_copilot.platform.mcp.hub import EstadoTool, McpHub
@@ -65,6 +67,9 @@ async def ejecutar_tool(hub: McpHub, cfg: ServerConfig, tool: str, est: EstadoTo
         return ToolOutcome(desconocidos, success=False)
     sin_fijos = dict(args)
     args = _con_fijos(cfg, est, args)
+    if tope := fuera_de_tope(hub, est, pedidos, args):
+        # medido sobre lo que de verdad se enviaría (la unión de la capa): pasarse lo cobra y lo rechaza
+        return ToolOutcome(tope, success=False)
     puestos = {f for k, v in pedidos.items()
                if isinstance(v, str) and k in args and args[k] is not v and (f := _firma(args[k]))}
     out = await _llamar(hub, con, cfg, tool, est, working, args, decl=decl, titulo=titulo, puestos=puestos)
@@ -105,20 +110,18 @@ def _zonas_usadas(est: EstadoTool, pedidos: dict, working: dict, enviados: dict 
         v = valor.strip()
         quien = _ZONAS.get(v) or (f"la capa «{capas[v]}»" if capas.get(v) else f"la capa `{v}`")
         enviado = (enviados or {}).get(nombre)
-        salida.append(f"`{nombre}` = {quien}{_tamano(enviado)}{_solo_su_rectangulo(spec, enviado)}")
+        salida.append(f"`{nombre}` = {quien}{_tamano(enviado, spec, enviados)}{_solo_su_rectangulo(spec, enviado)}")
     return salida
 
 
-def _tamano(enviado: Any) -> str:
-    """« (Polygon de N vértices)» de la geometría que puso el núcleo; nada para un punto o un bbox.
+def _tamano(enviado: Any, spec: Any = None, enviados: dict | None = None) -> str:
+    """« (Polygon de N vértices y L° de lado)» de la geometría que puso el núcleo; nada para un punto o
+    un bbox (`topes.tamano`).
 
     Navegador 2026-11-03: un servicio topa el polígono en 500 vértices; sin saber cuántos llevaba lo
     enviado, el LLM no podía ajustarlo (`ws_simplify`).
     """
-    firma = _firma(enviado)
-    if not firma or firma[0] in ("Point", "MultiPoint"):
-        return ""
-    return f" ({firma[0]} de {firma[1]} vértices)"
+    return tamano(enviado, spec, enviados)
 
 
 def _solo_su_rectangulo(spec: Any, enviado: Any) -> str:
@@ -269,14 +272,6 @@ def _sin_eco_geo(sc: Any, puestos: set[tuple]) -> Any:
     if (firma := _firma(sc)) in puestos:
         return f"[geometría {firma[0]} de {firma[1]} vértices que puso el núcleo]"
     return {k: _sin_eco_geo(v, puestos) for k, v in sc.items()}
-
-
-def _vertices(coords: Any) -> int:
-    if not isinstance(coords, (list, tuple)):  # shapely da tuplas; el JSON del servicio, listas
-        return 0
-    if coords and all(isinstance(c, (int, float)) for c in coords):
-        return 1
-    return sum(_vertices(c) for c in coords)
 
 
 def _desanidar_geo_result(sc: Any) -> Any:

@@ -1,6 +1,7 @@
 """Las REFERENCIAS geo de las herramientas MCP: el LLM pasa `activa`, `ds_…`, una capa del mapa,
 `seleccion`, `viewport`, `dibujo` o `punto`, y el núcleo pone la geometría (nunca la inventa el
-LLM). También los topes de lo que viaja (a un servicio y de vuelta al LLM).
+LLM). También los topes de lo que viaja de vuelta al LLM; los de la geometría que va al servicio, en
+`topes.py`.
 
 Salió de `hub.py` (F4 del plan de calidad: 1.097 líneas), tal cual.
 """
@@ -157,31 +158,6 @@ def geo_inferido(esquema: Any) -> dict:
             # pone su rectángulo.
             entradas[nombre] = {"accepts": ["bbox"]}
     return {"inputs": entradas} if entradas else {}
-
-
-def _una_geometria(fc: dict, tipos: list[str]) -> tuple[dict | None, str | None]:
-    """La capa como UNA geometría GeoJSON de los tipos que acepta el servicio (o el motivo de no)."""
-    from shapely.geometry import mapping, shape
-    from shapely.ops import unary_union
-
-    geoms = [shape(f["geometry"]) for f in fc.get("features", []) if f.get("geometry")]
-    if not geoms:
-        return None, "no tiene geometrías"
-    unida = unary_union([g if g.is_valid else g.buffer(0) for g in geoms])
-    if unida.geom_type in tipos:
-        return dict(mapping(unida)), None
-    simple = {"MultiPolygon": "Polygon", "MultiLineString": "LineString", "MultiPoint": "Point"}
-    multi = {v: k for k, v in simple.items()}
-    if multi.get(unida.geom_type) in tipos:
-        return {"type": multi[unida.geom_type], "coordinates": [mapping(unida)["coordinates"]]}, None
-    if simple.get(unida.geom_type) in tipos and len(getattr(unida, "geoms", [])) > 1:
-        return None, (f"es un {unida.geom_type} de {len(unida.geoms)} partes separadas y el servicio solo "
-                      f"acepta {', '.join(tipos)}: pásale una parte (`seleccion`) o di al usuario que no se puede de una vez")
-    if "Point" in unida.geom_type and any("Polygon" in t for t in tipos):
-        # Una dirección geocodificada es un punto: el servicio pide un área (navegador 2026-11-03)
-        return None, (f"es {unida.geom_type}, sin área, y el servicio solo acepta {', '.join(tipos)}: pásale el "
-                      "límite del lugar o una zona alrededor del punto (`ws_buffer` de esa capa)")
-    return None, f"es {unida.geom_type} y el servicio solo acepta {', '.join(tipos)}"
 
 
 def _esquema_con_referencias(esquema: dict, geo_in: dict) -> dict:
@@ -444,10 +420,14 @@ def _pista_de_nombre(valor: str) -> str:
     return "" if v in _REFS_DEL_MAPA or v.startswith("ds_") else LUGAR_NOMBRADO + " "
 
 
-def _valor_de_capa(fc: dict, acepta: set, spec: Any) -> tuple[Any, str | None]:
+def _valor_de_capa(fc: dict, acepta: set, nombre: str, entradas: dict, args: dict) -> tuple[Any, str | None]:
     """Lo que recibe el servicio por una capa: una geometría, la capa entera o su bbox."""
+    spec = entradas.get(nombre)
     if "geojson_geometry" in acepta:
-        return _una_geometria(fc, list((spec or {}).get("types") or _TIPOS_GEOJSON))
+        from geo_copilot.platform.mcp.topes import una_geometria
+
+        tipos = list((spec or {}).get("types") or _TIPOS_GEOJSON)
+        return una_geometria(fc, tipos, nombre, entradas, args)
     if "geometry" in acepta:
         return fc, None
     if "bbox" in acepta:
@@ -491,7 +471,7 @@ async def _resolver_geo(est: EstadoTool, working: dict, args: dict) -> tuple[dic
                               f"{_pista_de_lugar(valor) or _pista_de_nombre(valor)}"
                               f"Referencias válidas ahora: {_referencias_validas(working)}")
             continue
-        valor_geo, motivo = _valor_de_capa(fc, acepta, spec)
+        valor_geo, motivo = _valor_de_capa(fc, acepta, nombre, entradas, args)
         if motivo:
             return args, f"`{valor}` no sirve para `{nombre}`: {motivo}. No se ejecutó."
         if valor_geo is not None:
