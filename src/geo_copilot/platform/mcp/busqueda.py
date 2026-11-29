@@ -265,6 +265,7 @@ def _por_nombres(mcp: list[Capability], nombres: list[str]) -> tuple[list[Capabi
     for c in mcp:
         por_corto.setdefault(c.tool_name.split("__", 1)[-1], c)
     halladas = [por_nombre.get(n) or por_corto[n] for n in nombres if n in por_nombre or n in por_corto]
+    halladas = list({c.tool_name: c for c in halladas}.values())  # el mismo nombre dos veces cuenta una
     return halladas, [n for n in nombres if n not in por_nombre and n not in por_corto]
 
 
@@ -289,6 +290,8 @@ async def ejecutar_find_tools(graph: Any, working: dict, args: dict) -> ToolOutc
     # llamaba a las 6 con la misma pregunta (test_llm_mcp_escala) y agotaba el presupuesto del turno; y
     # las copias llenaban los cupos y dejaban fuera a las distintas.
     # Las pedidas por nombre se activan todas (la otra copia, cuando la primera falló).
+    # una herramienta hallada por `query` y por un nombre desconocido es la misma, no su equivalente
+    buscadas = list({c.tool_name: c for c in buscadas}.values())
     pedidas = {clave_equivalencia(c) for c in halladas}
     otras, iguales = sin_equivalentes(
         [c for c in buscadas if c not in halladas and clave_equivalencia(c) not in pedidas], limite)

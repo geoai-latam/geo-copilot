@@ -117,6 +117,18 @@ async def test_find_tools_las_copias_no_llenan_los_cupos(sesenta):
 
 
 @pytest.mark.asyncio
+async def test_find_tools_no_dice_equivalente_de_si_misma_a_la_hallada_dos_veces(sesenta):
+    """La misma herramienta hallada por `query` y por un nombre que no existe salía «X = X» (revisión PR 2)."""
+    out = await ejecutar_find_tools(None, {}, {"query": "ruta más corta", "names": ["srv9__ruta_corta",
+                                                                                  "srv0__clima", "srv0__clima"]})
+    assert out.delta[ACTIVADAS][:2] == ["srv0__clima", "srv0__ruta"]
+    for linea in (x for x in out.observation.splitlines() if x.startswith("(equivalentes")):
+        nombre, otras = linea.split(": ", 1)[1].split(" — ")[0].split(" = ")
+        assert nombre not in otras.split(", ")
+    assert out.observation.count("- srv0__clima:") == 1
+
+
+@pytest.mark.asyncio
 async def test_find_tools_toma_el_limite_de_settings_y_dice_el_recorte(sesenta, monkeypatch):
     from geo_copilot.core import config
 
