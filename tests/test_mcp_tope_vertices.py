@@ -118,7 +118,7 @@ async def test_con_exito_tambien_dice_la_zona_y_sus_vertices():
     assert out.success is True
     enviados = sum(len(anillo) for anillo in recibidos[0]["poligono"]["coordinates"])
     assert (
-        f"zona usada: `poligono` = la capa «La Calera» (Polygon de {enviados} vértices)"
+        f"zona usada: `poligono` = la capa «La Calera» (Polygon de {enviados} vértices y 0,100° de lado)"
         in out.observation
     )
 
@@ -128,7 +128,7 @@ def test_un_punto_no_lleva_cuenta_de_vertices():
 
     assert _tamano({"type": "Point", "coordinates": [-74.0, 4.6]}) == ""
     assert _tamano([-74.1, 4.5, -74.0, 4.6]) == ""  # bbox: lo dice _solo_su_rectangulo
-    assert _tamano({"type": "Polygon", "coordinates": _circulo(4)}) == " (Polygon de 5 vértices)"
+    assert _tamano({"type": "Polygon", "coordinates": _circulo(4)}) == " (Polygon de 5 vértices y 0,100° de lado)"
 
 
 @pytest.mark.asyncio

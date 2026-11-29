@@ -24,7 +24,7 @@ from geo_copilot.core.logging import get_logger
 from geo_copilot.platform.capabilities import Capability, ToolOutcome, registry
 from geo_copilot.platform.mcp.config import McpConfig, ServerConfig
 from geo_copilot.platform.mcp.connection import McpConnection, McpError
-from geo_copilot.platform.mcp.dialecto import geo_de_servidor
+from geo_copilot.platform.mcp.dialecto import ficha_de_fuente, geo_de_servidor
 
 logger = get_logger(__name__)
 
@@ -138,6 +138,8 @@ class EstadoTool:
     geo: dict = field(default_factory=dict)
     descripcion: str = ""
     esquema: dict = field(default_factory=dict)
+    fuente: str = ""  # `_meta.terranova.fuente`: las hermanas de una tool son las de su misma fuente
+    entradas: tuple[str, ...] = ()  # los `tipo` de su `_meta.geo.entrada` (poligono, corredor, bbox, punto…)
 
 
 @dataclass
@@ -230,7 +232,8 @@ class McpHub:
         esquema = tool.inputSchema if isinstance(tool.inputSchema, dict) else {}
         return EstadoTool(cfg.id, tool.name, nombre_llm(cfg.id, tool.name), habilitada, motivo,
                           riesgo_de(tool, cfg), h, geo_de_servidor(meta_geo(tool), tool.inputSchema),
-                          descripcion=(tool.description or "").strip(), esquema=esquema)
+                          descripcion=(tool.description or "").strip(), esquema=esquema,
+                          **ficha_de_fuente(getattr(tool, "meta", None)))
 
     async def aprobar(self, servidor: str, tool: str, *, por: str = "") -> bool:
         """Re-aprobación de un admin: fija la huella actual y vuelve a habilitar."""
