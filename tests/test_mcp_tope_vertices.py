@@ -121,3 +121,21 @@ async def test_con_exito_tambien_dice_la_zona_y_sus_vertices():
         f"zona usada: `poligono` = la capa «La Calera» (Polygon de {enviados} vértices)"
         in out.observation
     )
+
+
+def test_un_punto_no_lleva_cuenta_de_vertices():
+    from geo_copilot.platform.mcp.ejecucion import _tamano
+
+    assert _tamano({"type": "Point", "coordinates": [-74.0, 4.6]}) == ""
+    assert _tamano([-74.1, 4.5, -74.0, 4.6]) == ""  # bbox: lo dice _solo_su_rectangulo
+    assert _tamano({"type": "Polygon", "coordinates": _circulo(4)}) == " (Polygon de 5 vértices)"
+
+
+@pytest.mark.asyncio
+async def test_con_la_fuente_caida_no_se_alarga_el_error():
+    hub, cfg, _ = _hub_que_responde({"error": "la fuente no responde", "codigo": "fuente_no_disponible"})
+    est = EstadoTool(cfg.id, "pnn_en_poligono", f"{cfg.id}__pnn_en_poligono", True, None, "read", "h",
+                     _GEO, esquema=_ESQUEMA)
+    out = await ejecutar_tool(hub, cfg, "pnn_en_poligono", est, _working(40), {"poligono": "ds_1"})
+    assert out.degraded_code == "fuente_no_disponible"
+    assert "zona usada" not in out.observation

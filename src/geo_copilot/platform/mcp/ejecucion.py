@@ -70,9 +70,10 @@ async def ejecutar_tool(hub: McpHub, cfg: ServerConfig, tool: str, est: EstadoTo
     if cambiados := {k: v for k, v in args.items() if sin_fijos.get(k, object()) != v}:
         # la traza mostraba `geometria: False` (lo que pidió el LLM) cuando salió `True` (2026-11-02)
         out.args_enviados = {**pedidos, **cambiados}
-    if zonas := _zonas_usadas(est, pedidos, working, args):
-        # también si FALLÓ: «el polígono excede el tope» sin decir cuál ni de cuántos vértices dejaba
-        # al LLM sin el hecho para ajustarlo, y se detenía a preguntarle al usuario (2026-11-03)
+    if (out.success or out.degraded_code is None) and (zonas := _zonas_usadas(est, pedidos, working, args)):
+        # también si el SERVICIO la rechazó: «el polígono excede el tope» sin decir cuál ni de cuántos
+        # vértices dejaba al LLM sin el hecho para ajustarlo, y se detenía a preguntarle al usuario
+        # (2026-11-03). Con la fuente lenta o caída el tamaño no viene al caso.
         out.observation += " [Núcleo] zona usada: " + "; ".join(zonas)
     if cfg.trust == "untrusted" and out.success:
         # desde aquí, lo que el LLM haga en OTROS servidores pudo sugerirlo este texto
@@ -108,13 +109,15 @@ def _zonas_usadas(est: EstadoTool, pedidos: dict, working: dict, enviados: dict 
 
 
 def _tamano(enviado: Any) -> str:
-    """« (Polygon de N vértices)» de la geometría que puso el núcleo; nada para un bbox.
+    """« (Polygon de N vértices)» de la geometría que puso el núcleo; nada para un punto o un bbox.
 
     Navegador 2026-11-03: un servicio topa el polígono en 500 vértices; sin saber cuántos llevaba lo
     enviado, el LLM no podía ajustarlo (`ws_simplify`).
     """
     firma = _firma(enviado)
-    return f" ({firma[0]} de {firma[1]} vértices)" if firma else ""
+    if not firma or firma[0] in ("Point", "MultiPoint"):
+        return ""
+    return f" ({firma[0]} de {firma[1]} vértices)"
 
 
 def _solo_su_rectangulo(spec: Any, enviado: Any) -> str:
