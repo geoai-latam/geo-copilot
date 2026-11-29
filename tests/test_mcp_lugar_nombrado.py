@@ -86,6 +86,6 @@ def test_una_aclaracion_del_router_no_convierte_un_lugar_nombrado_en_un_pedido_a
         {"intent": "clarify", "final_response": "¿Puedes dibujar el área en el mapa?"},
         "áreas protegidas en Chía",
     )
-    assert "NOMBRÓ ya es el DÓNDE" in pedido
+    assert LUGAR_NOMBRADO in pedido  # la misma regla que en las herramientas, no una paráfrasis
     # sigue pudiendo pedirlo en el mapa cuando lo que falta sí es del mapa
     assert "request_map_input" in pedido

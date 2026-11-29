@@ -16,6 +16,7 @@ from geo_copilot.platform.mcp.materializar import _materializar
 from geo_copilot.platform.mcp.referencias import (
     _limitar,
     _resolver_geo,
+    en_orden_del_resultado,
     procedencia_breve,
     solo_rectangulo,
 )
@@ -291,16 +292,13 @@ def _desanidar_geo_result(sc: Any) -> Any:
     return {**interno, "facts": _lo_que_dice_la_fuente_primero({**(interno.get("facts") or {}), **sobre})}
 
 
-#: Lo que el servidor DICE de su propio resultado (rt/1: `estado`, `avisos`, `errores`). Va delante de
-#: `datos` y `procedencia` en lo que lee el LLM: la observación tiene tope y el sobre rt/1 los pone al
-#: final, detrás de una página de 50 elementos. Auditoría 2026-11-03: «Lista larga: van los elementos
-#: 1-50 de 112 (página 1 de 3)» quedaba recortado y el agente presentó la primera página como el total.
-_DICHO_POR_LA_FUENTE = ("estado", "avisos", "errores")
-
-
 def _lo_que_dice_la_fuente_primero(hechos: dict) -> dict:
-    """Los mismos hechos, con `estado`, `avisos` y `errores` (si vienen) al principio."""
-    return {**{k: hechos[k] for k in _DICHO_POR_LA_FUENTE if k in hechos}, **hechos}
+    """Los mismos hechos, con lo que el servidor DICE de su resultado (rt/1: `estado`, `avisos`,
+    `errores`) y luego `datos` al principio (`referencias.ORDEN_DEL_RESULTADO`). La observación tiene
+    tope y el sobre rt/1 los pone al final, detrás de una página de 50 elementos. Auditoría 2026-11-03:
+    «Lista larga: van los elementos 1-50 de 112 (página 1 de 3)» quedaba recortado y el agente presentó
+    la primera página como el total."""
+    return en_orden_del_resultado(hechos)
 
 
 def _decision(cfg: ServerConfig, riesgo: str) -> str:

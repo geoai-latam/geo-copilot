@@ -8,6 +8,7 @@ pintarlas en el mapa» con la capa ya dibujada.
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 
 from geo_copilot.platform.mcp.materializar import _observacion
@@ -46,3 +47,30 @@ def test_con_dos_capas_solo_la_primera_se_da_por_dibujada():
     assert texto.count("añadida al mapa del usuario") == 1
     assert texto.index("añadida al mapa") < texto.index(otra["id"])
     assert "NO dibujada en el mapa" in texto.split(otra["id"], 1)[1]
+
+
+def test_el_juez_tambien_ve_la_capa_del_mapa_aunque_recorte_antes_que_el_llm():
+    """Revisión 2026-11-29: el juez recorta a OBS_JUEZ (2 000) y reordenaba los hechos delante de las
+    capas; con una observación de entre 2 000 y 3 000 caracteres el LLM veía la capa y el juez no, y la
+    nota del verificador empujaba al agente a retractarse de una capa ya dibujada."""
+    from geo_copilot.orchestrator.nodes.bucle_react import OBS_JUEZ, hechos_para_el_juez
+
+    sobre = _sobre_largo()
+    sobre["datos"] = sobre["datos"][:22]
+    sobre["procedencia"][0]["cita"] = "MinSalud, REPS. " * 3
+    texto = _observacion(SimpleNamespace(id="tn_salud"), {"facts": sobre}, [_CAPA], None, {"geojson": None}, [])
+    assert OBS_JUEZ < len(texto) <= 3000 and "RECORTADO" not in texto  # el caso medido: JSON entero
+    juez = hechos_para_el_juez(texto, OBS_JUEZ)
+    assert _CAPA["id"] in juez and "añadida al mapa del usuario" in juez
+    assert juez.index("añadida al mapa") < juez.index('"hechos"')
+
+
+def test_el_llm_y_el_juez_leen_los_hechos_rt1_en_el_mismo_orden():
+    from geo_copilot.orchestrator.nodes.bucle_react import hechos_para_el_juez
+    from geo_copilot.platform.mcp.ejecucion import _lo_que_dice_la_fuente_primero
+
+    rt1 = {"contrato": "rt/1", "solicitud": {"q": "x"}, "huella": "h", "datos": [1], "avisos": ["página 1 de 3"],
+           "estado": "encontrado"}
+    llm = list(_lo_que_dice_la_fuente_primero(rt1))
+    juez = list(json.loads(hechos_para_el_juez(json.dumps(rt1), 10_000)))
+    assert llm == juez and llm[:3] == ["estado", "avisos", "datos"]

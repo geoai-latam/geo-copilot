@@ -17,11 +17,18 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-
 _MAX_OBS = 3000  # caracteres de salida externa que ve el LLM por llamada (MCP_OBS_MAX_CHARS)
-
-
 _MAX_GEO_ENTRADA = 5000  # elementos de una capa enviada a un servicio (MCP_GEO_MAX_FEATURES)
+
+#: Qué va primero en un resultado, para el LLM y para el juez (los dos recortan por el final): lo que quedó
+#: en el mapa antes que los hechos (el juez no veía «capas»); estado, avisos y errores antes que `datos`.
+ORDEN_DEL_RESULTADO = ("estado", "capas", "capa_raster", "no_se_pudo_pintar", "mapa", "avisos", "errores",
+                       "datos", "hechos", "facts", "message", "error")
+
+
+def en_orden_del_resultado(campos: dict) -> dict:
+    """Los mismos campos, con los de `ORDEN_DEL_RESULTADO` (si vienen) delante y en ese orden."""
+    return {**{k: campos[k] for k in ORDEN_DEL_RESULTADO if k in campos}, **campos}
 
 
 def _max_obs() -> int:

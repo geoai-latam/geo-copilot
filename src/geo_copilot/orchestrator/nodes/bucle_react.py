@@ -25,6 +25,7 @@ from geo_copilot.core.logging import get_logger
 from geo_copilot.orchestrator import traza
 from geo_copilot.orchestrator.circuit_breaker import CircuitBreaker
 from geo_copilot.platform.capabilities import ANSWER_TOOL
+from geo_copilot.platform.mcp.referencias import LUGAR_NOMBRADO, en_orden_del_resultado
 
 if TYPE_CHECKING:
     from geo_copilot.orchestrator.graph import GeoAgentGraph, GraphState
@@ -93,8 +94,7 @@ def _pedido(state: Mapping[str, Any], query: str) -> str:
         # resolverlo viendo el mapa (sus hechos están arriba).
         pedido = (f"{query}\n\n(Un paso anterior de este turno juzgó que esta consulta es ambigua y propuso "
                   f"preguntar: «{state['final_response']}». Decide tú: si con lo que hay en el mapa ya no es "
-                  "ambigua, resuélvela; un lugar que el usuario NOMBRÓ ya es el DÓNDE (búscalo tú con tus "
-                  "herramientas, no se lo pidas en el mapa); si lo que falta es DÓNDE o SOBRE QUÉ del mapa, "
+                  f"ambigua, resuélvela. {LUGAR_NOMBRADO} Si lo que falta es DÓNDE o SOBRE QUÉ del mapa, "
                   "pídeselo con request_map_input; si falta otra cosa, pregúntalo con answer.)")
     elif _pide_fuente(state):
         # Plan de fiabilidad F1: el router juzgó que contestar exige datos de una fuente y no lo dejó
@@ -145,15 +145,12 @@ def nota_del_verificador(gap: str) -> str:
 # antes de `datos`) quedaba cortado antes del dato: el juez creyó que «30 artículos» no tenía
 # respaldo y el agente se retractó de una cifra correcta (Terranova F6, 2026-10-23).
 OBS_JUEZ = 2000
-# Lo que más informa de un resultado, primero: así el recorte no deja el dato detrás de los
-# metadatos (rt/1 pone solicitud, entrada y huella antes de `datos`; la procedencia es larga). Los
-# avisos antes que `datos`: una página de 50 elementos los dejaba fuera y con ellos el «página 1 de 3».
-_PRIMERO = ("estado", "avisos", "errores", "datos", "hechos", "facts", "message", "error")
 
 
 def hechos_para_el_juez(observacion: str, limite: int) -> str:
-    """El resultado de una herramienta tal como lo lee el juez: si trae un objeto JSON, con lo que
-    informa (estado, datos, avisos, errores) por delante y el resto después; si no, el texto."""
+    """El resultado de una herramienta tal como lo lee el juez: si trae un objeto JSON, en el MISMO orden
+    que la observación del LLM (`ORDEN_DEL_RESULTADO`: lo que quedó en el mapa, estado, avisos, errores,
+    datos) y el resto después; si no, el texto. Así el recorte no deja el dato tras los metadatos."""
     import json
     import re
 
@@ -165,9 +162,7 @@ def hechos_para_el_juez(observacion: str, limite: int) -> str:
         except ValueError:
             obj = None
         if isinstance(obj, dict):
-            orden = {k: obj[k] for k in _PRIMERO if k in obj}
-            orden |= {k: v for k, v in obj.items() if k not in orden}
-            texto = texto[: m.start()] + json.dumps(orden, ensure_ascii=False, default=str)
+            texto = texto[: m.start()] + json.dumps(en_orden_del_resultado(obj), ensure_ascii=False, default=str)
     return texto if len(texto) <= limite else texto[: limite - 1] + "…"
 
 
