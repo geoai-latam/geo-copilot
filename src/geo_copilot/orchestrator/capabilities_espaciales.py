@@ -322,8 +322,10 @@ ESPACIALES: tuple[Capability, ...] = (
         description=(
             "Simplifica un dataset del workspace lo MENOS posible para que quepa en `max_vertices` "
             "vértices (p. ej. cuando un servicio rechaza una geometría por tener demasiados). Crea un "
-            "dataset nuevo y devuelve la tolerancia usada (m), los vértices antes/después y cuánto "
-            "cambió el área: si lo usas, dilo en la respuesta."
+            "dataset nuevo y la capa original queda intacta; devuelve la tolerancia usada (m), los "
+            "vértices antes/después y cuánto cambió el área. Es un paso de cálculo como un buffer: "
+            "no hace falta preguntarle al usuario antes; úsalo, sigue con la capa nueva y di en la "
+            "respuesta esas cifras."
         ),
         parameters=_params({
             "dataset": _DATASET,

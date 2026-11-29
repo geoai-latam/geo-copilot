@@ -70,7 +70,9 @@ async def ejecutar_tool(hub: McpHub, cfg: ServerConfig, tool: str, est: EstadoTo
     if cambiados := {k: v for k, v in args.items() if sin_fijos.get(k, object()) != v}:
         # la traza mostraba `geometria: False` (lo que pidió el LLM) cuando salió `True` (2026-11-02)
         out.args_enviados = {**pedidos, **cambiados}
-    if out.success and (zonas := _zonas_usadas(est, pedidos, working, args)):
+    if zonas := _zonas_usadas(est, pedidos, working, args):
+        # también si FALLÓ: «el polígono excede el tope» sin decir cuál ni de cuántos vértices dejaba
+        # al LLM sin el hecho para ajustarlo, y se detenía a preguntarle al usuario (2026-11-03)
         out.observation += " [Núcleo] zona usada: " + "; ".join(zonas)
     if cfg.trust == "untrusted" and out.success:
         # desde aquí, lo que el LLM haga en OTROS servidores pudo sugerirlo este texto
@@ -86,7 +88,8 @@ _ZONAS = {"viewport": "la zona VISIBLE del mapa en ese momento (un rectángulo, 
 
 
 def _zonas_usadas(est: EstadoTool, pedidos: dict, working: dict, enviados: dict | None = None) -> list[str]:
-    """Qué zona fue cada referencia geo de la llamada, en palabras.
+    """Qué zona fue cada referencia geo de la llamada, en palabras (y, con `enviados`, el tipo y los
+    vértices de la geometría que puso el núcleo, o el rectángulo si fue solo eso).
 
     V5 (capas globales): «¿qué coberturas hay en Chía?» se midió con `viewport` (2 629 km²: lo visible) y
     el agente lo presentó como Chía (80 km²). La geometría resuelta no dice de dónde salió: esto sí.
@@ -99,8 +102,19 @@ def _zonas_usadas(est: EstadoTool, pedidos: dict, working: dict, enviados: dict 
             continue
         v = valor.strip()
         quien = _ZONAS.get(v) or (f"la capa «{capas[v]}»" if capas.get(v) else f"la capa `{v}`")
-        salida.append(f"`{nombre}` = {quien}{_solo_su_rectangulo(spec, (enviados or {}).get(nombre))}")
+        enviado = (enviados or {}).get(nombre)
+        salida.append(f"`{nombre}` = {quien}{_tamano(enviado)}{_solo_su_rectangulo(spec, enviado)}")
     return salida
+
+
+def _tamano(enviado: Any) -> str:
+    """« (Polygon de N vértices)» de la geometría que puso el núcleo; nada para un bbox.
+
+    Navegador 2026-11-03: un servicio topa el polígono en 500 vértices; sin saber cuántos llevaba lo
+    enviado, el LLM no podía ajustarlo (`ws_simplify`).
+    """
+    firma = _firma(enviado)
+    return f" ({firma[0]} de {firma[1]} vértices)" if firma else ""
 
 
 def _solo_su_rectangulo(spec: Any, enviado: Any) -> str:
