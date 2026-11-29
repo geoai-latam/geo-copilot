@@ -137,15 +137,21 @@ def _umbral_mcp() -> int:
     return valor if isinstance(valor, int) else 25
 
 
+def _ajuste_int(nombre: str, defecto: int) -> int:
+    """Un ajuste entero de settings (los dobles de los tests son MagicMock: su atributo no es int)."""
+    valor = getattr(get_settings(), nombre, defecto)
+    return valor if isinstance(valor, int) else defecto
+
+
 def _bloque_herramientas(graph: Any) -> str:
     """La lista del prompt: la misma selección que los schemas del primer paso (S3.7)."""
     from geo_copilot.platform.capabilities import _ANSWER_BLURB
-    from geo_copilot.platform.mcp.busqueda import catalogo, seleccion
+    from geo_copilot.platform.mcp.busqueda import CATALOGO_MAX, catalogo, seleccion
 
     umbral = _umbral_mcp()
     lineas = [f"- {c.tool_name}: {c.blurb}" for c in seleccion(graph, [], umbral)]
     bloque = "\n".join([*lineas, f"- {ANSWER_TOOL}: {_ANSWER_BLURB}"])
-    cat = catalogo(graph, [], umbral)
+    cat = catalogo(graph, [], umbral, tope=_ajuste_int("mcp_catalogo_max_chars", CATALOGO_MAX))
     return f"{bloque}\n\n{cat}" if cat else bloque
 
 

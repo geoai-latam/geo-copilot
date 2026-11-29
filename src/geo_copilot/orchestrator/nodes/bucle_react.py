@@ -207,7 +207,9 @@ class BucleReAct:
         from geo_copilot.platform.mcp.busqueda import ACTIVADAS, preseleccion
 
         umbral = getattr(settings, "mcp_tools_umbral", 0)
-        if isinstance(umbral, int) and (pre := preseleccion(graph, query, umbral)):
+        k = getattr(settings, "mcp_preseleccion_k", 8)
+        k = k if isinstance(k, int) else 8  # los dobles de settings son MagicMock
+        if isinstance(umbral, int) and (pre := preseleccion(graph, query, umbral, k=k)):
             previas = working.get(ACTIVADAS)
             ya = [str(n) for n in previas] if isinstance(previas, list) else []
             working[ACTIVADAS] = ya + [n for n in pre if n not in ya]

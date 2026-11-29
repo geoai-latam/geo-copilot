@@ -58,7 +58,10 @@ def _capacidades(n_servidores: int = 6) -> list[Capability]:
             caps.append(Capability(
                 id=f"mcp.srv{s}.{nombre}", tool_name=f"srv{s}__{nombre}",
                 description=f"[Servidor externo «srv{s}»] {desc}", parameters={"type": "object", "properties": PARAMETROS[nombre]},
-                executor=_ok, blurb=desc, provider=f"mcp:srv{s}",
+                # como las arma el hub: el blurb lleva el servidor delante y la descripción cruda va aparte (con
+                # blurb=desc, como antes, el doble escondía que la deduplicación nunca encontraba repetidas)
+                executor=_ok, blurb=f"[srv{s}] {desc}", provider=f"mcp:srv{s}", descripcion_cruda=desc,
+                servidor_descripcion=f"Servicio de prueba número {s}.",
             ))
     return caps  # 60
 
@@ -95,11 +98,34 @@ def test_por_debajo_del_umbral_se_ven_todas_por_encima_solo_las_activadas(sesent
 async def test_find_tools_activa_y_acumula(sesenta):
     working: dict = {}
     out = await ejecutar_find_tools(None, working, {"query": "ruta más corta", "limit": 3})
-    assert out.success and len(out.delta[ACTIVADAS]) == 3
+    # la misma ruta en los 6 servidores se activa una vez y las otras 5 se dicen equivalentes
+    assert out.success and out.delta[ACTIVADAS] == ["srv0__ruta"]
+    assert "equivalentes, la misma herramienta en otros servicios: srv0__ruta = srv1__ruta" in out.observation
     working.update(out.delta)
     out = await ejecutar_find_tools(None, working, {"query": "pronóstico de lluvia", "limit": 2})
-    assert len(out.delta[ACTIVADAS]) == 5 and out.delta[ACTIVADAS][:3] == working[ACTIVADAS]
-    assert all(n.endswith("__clima") for n in out.delta[ACTIVADAS][3:])
+    assert out.delta[ACTIVADAS] == ["srv0__ruta", "srv0__clima"]
+
+
+@pytest.mark.asyncio
+async def test_find_tools_las_copias_no_llenan_los_cupos(sesenta):
+    """Con 6 copias de cada una, «vegetación» llenaba los 2 cupos con el mismo NDVI de dos servidores."""
+    out = await ejecutar_find_tools(None, {}, {"query": "índice de vegetación NDVI", "limit": 2})
+    assert sorted(n.split("__")[1] for n in out.delta[ACTIVADAS]) == ["ndvi", "zonal"]
+    # pedida por nombre, la otra copia sí se activa (la primera falló)
+    out = await ejecutar_find_tools(None, {}, {"names": ["srv0__clima", "srv1__clima"]})
+    assert out.delta[ACTIVADAS] == ["srv0__clima", "srv1__clima"]
+
+
+@pytest.mark.asyncio
+async def test_find_tools_toma_el_limite_de_settings_y_dice_el_recorte(sesenta, monkeypatch):
+    from geo_copilot.core import config
+
+    ajustes = SimpleNamespace(mcp_find_tools_limite=1, mcp_find_tools_max=2, mcp_tools_umbral=25)
+    monkeypatch.setattr(config, "get_settings", lambda: ajustes)
+    out = await ejecutar_find_tools(None, {}, {"query": "punto lluvia temperatura altura aire calidad"})
+    assert len(out.delta[ACTIVADAS]) == 1
+    out = await ejecutar_find_tools(None, {}, {"query": "punto lluvia temperatura altura aire calidad", "limit": 9})
+    assert len(out.delta[ACTIVADAS]) == 2 and "pediste 9; el máximo por búsqueda es 2" in out.observation
 
 
 @pytest.mark.asyncio
@@ -121,8 +147,10 @@ async def test_el_bucle_ofrece_lo_activado_en_el_paso_siguiente(sesenta):
     # el prompt lista los NOMBRES de las 60 (qué existe), no sus esquemas ni descripciones
     prompt = llm.calls[0]["messages"][0].content
     # F5: por servidor, sin su prefijo y las iguales (mismo nombre y descripción) una sola vez
-    linea = next(x for x in prompt.splitlines() if x.strip().startswith("- srv0:"))
-    assert "clima" in linea and "srv0__" not in linea and "- srv5:" not in prompt
+    linea = next(x for x in prompt.splitlines() if x.strip().startswith("- srv0 "))
+    assert "clima" in linea and "srv0__" not in linea and "Servicio de prueba número 0." in linea
+    # el servidor de copias sigue nombrado, con su conteo, aunque no aporte nombres nuevos
+    assert "  - srv5 (10 herramientas; 10 iguales a las de otro servicio ya listado) — Servicio de prueba "            "número 5." in prompt.splitlines()
     assert "Pronóstico de lluvia" not in prompt
 
 
@@ -140,9 +168,12 @@ def test_el_catalogo_tiene_tope_y_dice_cuantas_faltan(sesenta, monkeypatch):
 
     assert busqueda.catalogo(None, [], umbral=100) == ""  # por debajo del umbral se ven todas
     completo = busqueda.catalogo(None, [], umbral=25)
-    assert "srv0: aire, catastro" in completo and "(+" not in completo
-    monkeypatch.setattr(busqueda, "CATALOGO_MAX", 40)
-    assert "(+" in busqueda.catalogo(None, [], umbral=25)
+    assert "número 0. | sin activar: aire, catastro" in completo and "(+" not in completo
+    corto = busqueda.catalogo(None, [], umbral=25, tope=40)
+    assert "(+" in corto and "búscalas con find_tools" in corto
+    # ningún servidor desaparece por el tope: los 6 siguen nombrados
+    assert all(f"  - srv{i} (" in corto for i in range(6))
+    assert "(+10 más sin nombrar" in busqueda.catalogo(None, [], umbral=25, tope=0)
 
 
 def test_la_preseleccion_trae_las_afines_sin_repetir_equivalentes(sesenta):
@@ -176,8 +207,8 @@ def test_la_hermana_que_nombra_la_descripcion_queda_activa(monkeypatch):
     assert {"lugares__lugares_buscar", "lugares__lugares_limite"} <= vistas
     assert "lugares__lugares_otra" not in vistas and "tn_x__lugares_limite" not in vistas
     linea = next(x for x in busqueda.catalogo(None, ["lugares__lugares_buscar"], umbral=1).splitlines()
-                 if x.startswith("  - lugares:"))
-    assert linea == "  - lugares: lugares_otra"  # la activada no se repite en el catálogo
+                 if x.startswith("  - lugares "))
+    assert linea == "  - lugares (3 herramientas) | sin activar: lugares_otra"  # la activada no se repite en el catálogo
 
 
 def test_el_servidor_siempre_visible_se_ve_sin_activarlo_y_no_gasta_preseleccion(monkeypatch):
