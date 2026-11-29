@@ -89,6 +89,23 @@ class HitlPolicy(_Estricto):
         return v
 
 
+class PaginarPolicy(_Estricto):
+    """Plan cliente Terrnova, PR 7: el núcleo trae la capa ENTERA cuando la fuente dice que hay más.
+
+    Solo en las tools que producen capa y declaran el argumento de página, y solo si el LLM no pidió una
+    página concreta (ni el tamaño, ni alguno de `no_si`). El presupuesto es por capa.
+    """
+
+    #: Los argumentos de página y de tamaño de página, como los nombra el esquema del servidor.
+    pagina: str = "pagina"
+    por_pagina: str = "por_pagina"
+    #: Argumentos del LLM con los que NO se pagina (p. ej. una lista de municipios: cada uno cobra).
+    no_si: list[str] = Field(default_factory=list)
+    max_elementos_capa: int = Field(default=5000, gt=0, le=200_000)
+    max_paginas: int = Field(default=10, ge=1, le=200)
+    max_creditos_por_capa: float = Field(default=40, ge=0)
+
+
 class Policy(_Estricto):
     default_risk: Riesgo = "compute"
     hitl: HitlPolicy = Field(default_factory=HitlPolicy)
@@ -97,6 +114,8 @@ class Policy(_Estricto):
     #: Tope para descubrir las tools. En la red interna más de 20 s es un servidor colgado; uno
     #: remoto con un catálogo grande necesita más (300 KB de esquemas tardan unos 12 s).
     listar_timeout_s: float = Field(default=20, gt=0, le=120)
+    #: None = una sola llamada (lo que pidió el LLM); con valor, el núcleo pagina la capa hasta el total.
+    paginar: PaginarPolicy | None = None
 
 
 class TilesConfig(_Estricto):

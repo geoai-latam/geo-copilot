@@ -13,6 +13,7 @@ from geo_copilot.platform.capabilities import ToolOutcome
 from geo_copilot.platform.mcp.config import ServerConfig
 from geo_copilot.platform.mcp.connection import McpConnection, McpError
 from geo_copilot.platform.mcp.materializar import _materializar
+from geo_copilot.platform.mcp.paginar import PlanDePaginas, completar, preparar
 from geo_copilot.platform.mcp.referencias import (
     _limitar,
     _resolver_geo,
@@ -64,10 +65,11 @@ async def ejecutar_tool(hub: McpHub, cfg: ServerConfig, tool: str, est: EstadoTo
     if desconocidos:
         return ToolOutcome(desconocidos, success=False)
     sin_fijos = dict(args)
-    args = _con_fijos(cfg, est, args)
+    args, paginas = preparar(cfg, est, pedidos, _con_fijos(cfg, est, args))
     puestos = {f for k, v in pedidos.items()
                if isinstance(v, str) and k in args and args[k] is not v and (f := _firma(args[k]))}
-    out = await _llamar(hub, con, cfg, tool, est, working, args, decl=decl, titulo=titulo, puestos=puestos)
+    out = await _llamar(hub, con, cfg, tool, est, working, args, decl=decl, titulo=titulo, puestos=puestos,
+                        paginas=paginas)
     if cambiados := {k: v for k, v in args.items() if sin_fijos.get(k, object()) != v}:
         # la traza mostraba `geometria: False` (lo que pidió el LLM) cuando salió `True` (2026-11-02)
         out.args_enviados = {**pedidos, **cambiados}
@@ -178,7 +180,8 @@ def _argumentos_desconocidos(est: EstadoTool, args: dict) -> str | None:
 
 async def _llamar(hub: McpHub, con: McpConnection, cfg: ServerConfig, tool: str, est: EstadoTool,
                   working: dict, args: dict, *, decl: dict | None = None,
-                  titulo: str | None = None, puestos: set[tuple] | None = None) -> ToolOutcome:
+                  titulo: str | None = None, puestos: set[tuple] | None = None,
+                  paginas: PlanDePaginas | None = None) -> ToolOutcome:
     try:
         res = await con.call_tool(tool, args)
     except McpError as exc:
@@ -206,8 +209,13 @@ async def _llamar(hub: McpHub, con: McpConnection, cfg: ServerConfig, tool: str,
         obs = f"[{cfg.id}] error: " + " ".join(textos) + marca + pista
         return ToolOutcome(_limitar(obs), success=False, degraded_code=_codigo_degradado(obs))
 
-    sc = _desanidar_geo_result(_sin_eco_geo(res.structuredContent, puestos or set()))
+    def normalizar(contenido: Any) -> Any:
+        return _desanidar_geo_result(_sin_eco_geo(contenido, puestos or set()))
+
+    sc = normalizar(res.structuredContent)
     if isinstance(sc, dict) and sc.get("geo_result") == "1":
+        if paginas is not None:  # PR 7: la capa entera, si la fuente dice que hay más
+            sc = await completar(con, tool, args, sc, paginas, normalizar)
         return await _materializar(cfg, tool, sc, working, args, titulo=titulo)
     # error de la tool: `{"error"}` o, con el kit nuevo, `{"error", "codigo"[, "reintentar_en_s"]}`
     if isinstance(sc, dict) and "error" in sc and set(sc) <= {"error", "codigo", "reintentar_en_s"}:

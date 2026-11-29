@@ -142,6 +142,15 @@ def test_unir_atributos_respeta_lo_que_el_rasgo_ya_traia_y_los_punteros_invalido
     assert unida["features"][2]["properties"] == {"elemento": True}
 
 
+def test_un_rasgo_que_ya_trae_su_fila_cuenta_como_unido():
+    # con `geometria: true` Terrnova pone los atributos en el rasgo, en el orden de `datos.elementos`
+    fc = {"type": "FeatureCollection", "features": [
+        {"type": "Feature", "geometry": None, "properties": {"a": 0, "b": "x"}},
+        {"type": "Feature", "geometry": None, "properties": {"a": 7}}]}
+    unida, n = unir_atributos(fc, [{"a": 0, "b": "x"}, {"a": 1}])
+    assert n == 1 and unida["features"] == fc["features"]  # el segundo no es su fila: no cuenta
+
+
 def test_total_y_marca_salen_del_sobre():
     s = sobre("chia_p2")
     assert total_declarado(s) == 135

@@ -1,0 +1,172 @@
+"""PR 7 (plan cliente Terrnova): al materializar, la capa sale ENTERA si la fuente dice que hay más.
+
+Fixtures grabadas de producción (2026-11-29), `dane_sedes_educativas_municipio`:
+- Zipaquirá (25899) con `por_pagina: 1000`: 112 de 112 en una página;
+- Chía (25175) con `por_pagina: 100`: 100 + 35 = 135 (75 rurales y 60 urbanas), sin repetidos.
+"""
+
+from __future__ import annotations
+
+import copy
+from collections import Counter
+
+import pytest
+
+from geo_copilot.platform.mcp import hub as h
+from geo_copilot.platform.mcp.config import PaginarPolicy
+from geo_copilot.platform.mcp.connection import McpError
+from tests.test_mcp_capa_rt1 import Store, hub_con, sobre
+
+TOOL = "dane_sedes_educativas_municipio"
+
+
+@pytest.fixture
+def store(monkeypatch) -> Store:
+    s = Store()
+    monkeypatch.setattr("geo_copilot.platform.workspace.context.store_actual", lambda: s)
+    return s
+
+
+def con_paginas(respuestas, *, maximo: int = 1000, **pol):
+    hub, cfg, est, llamadas = hub_con(respuestas)
+    cfg.policy.paginar = PaginarPolicy(no_si=["divipolas"], **pol)
+    est.esquema = {"type": "object", "properties": {
+        "municipio_divipola": {"type": "string"}, "pagina": {"type": "integer", "minimum": 1},
+        "por_pagina": {"type": "integer", "minimum": 1, "maximum": maximo},
+        "divipolas": {"type": "array", "items": {"type": "string"}}}}
+    return hub, cfg, est, llamadas
+
+
+def chia(args):
+    """El servidor de Chía en páginas de 100, como responde producción."""
+    assert args.get("por_pagina") == 100
+    return sobre("chia_100_p2" if args.get("pagina") == 2 else "chia_100_p1")
+
+
+def la_capa(store: Store) -> list[dict]:
+    assert len(store.capas) == 1  # UNA capa, no una por página
+    return next(iter(store.capas.values()))["features"]
+
+
+@pytest.mark.asyncio
+async def test_zipaquira_sale_entera_en_una_llamada_con_el_maximo_del_esquema(store):
+    hub, cfg, est, llamadas = con_paginas(lambda a: sobre("zipa_1000"))
+    out = await h.ejecutar_tool(hub, cfg, TOOL, est, {"session_id": "s"}, {"municipio_divipola": "25899"})
+    assert llamadas == [{"municipio_divipola": "25899", "por_pagina": 1000}]
+    feats = la_capa(store)
+    assert len(feats) == 112 and len({f["properties"]["codigo_dane"] for f in feats}) == 112
+    assert {"nombre", "sector", "zona"} <= set(feats[0]["properties"])
+    assert "muestra" not in out.delta["result_layer_ref"]["name"]
+    assert "capa completa: 112 de 112 (1 página" in out.observation
+    # con `geometria: true` los rasgos ya traen sus atributos: las filas no se repiten en los hechos
+    assert "112 elementos: están en la capa" in out.observation and "RECORTADO" not in out.observation
+    assert out.args_enviados["por_pagina"] == 1000  # la traza dice lo que se envió
+
+
+@pytest.mark.asyncio
+async def test_chia_une_sus_dos_paginas_en_una_capa_sin_repetidos(store):
+    hub, cfg, est, llamadas = con_paginas(chia, maximo=100)
+    out = await h.ejecutar_tool(hub, cfg, TOOL, est, {"session_id": "s"}, {"municipio_divipola": "25175"})
+    assert [c.get("pagina") for c in llamadas] == [None, 2]
+    feats = la_capa(store)
+    assert len(feats) == 135 and len({f["properties"]["codigo_dane"] for f in feats}) == 135
+    assert Counter(f["properties"]["zona"] for f in feats) == {"RURAL": 75, "URBANO": 60}
+    # cada rasgo con SU fila: la sede de la página 2 lleva sus propios atributos y su punto
+    p2 = sobre("chia_100_p2")
+    ultimo = feats[-1]
+    assert ultimo["properties"]["nombre"] == p2["datos"]["elementos"][-1]["nombre"]
+    assert ultimo["geometry"] == p2["geo_result"]["artifacts"][0]["data"]["features"][-1]["geometry"]
+    assert "muestra" not in out.delta["result_layer_ref"]["name"]
+    assert "capa completa: 135 de 135 (2 páginas" in out.observation
+    assert out.delta["result_layer_ref"]["feature_count"] == 135
+
+
+@pytest.mark.asyncio
+async def test_si_el_llm_pide_una_pagina_se_hace_solo_eso(store):
+    hub, cfg, est, llamadas = con_paginas(lambda a: sobre("chia_p2"))
+    out = await h.ejecutar_tool(hub, cfg, TOOL, est, {"session_id": "s"},
+                                {"municipio_divipola": "25175", "pagina": 2})
+    assert llamadas == [{"municipio_divipola": "25175", "pagina": 2}]  # sin por_pagina añadido
+    assert out.delta["result_layer_ref"]["name"].endswith("(muestra: 50 de 135)")
+    assert "capa completa" not in out.observation and "capa incompleta" not in out.observation
+
+
+@pytest.mark.asyncio
+async def test_con_divipolas_no_se_pagina_ni_se_cambia_el_tamano(store):
+    hub, cfg, est, llamadas = con_paginas(lambda a: sobre("chia_p2"))
+    await h.ejecutar_tool(hub, cfg, TOOL, est, {"session_id": "s"}, {"divipolas": ["25175", "25899"]})
+    assert llamadas == [{"divipolas": ["25175", "25899"]}]
+
+
+@pytest.mark.asyncio
+async def test_sin_policy_de_paginar_una_sola_llamada(store):
+    hub, cfg, est, llamadas = hub_con([sobre("chia_p2")])
+    await h.ejecutar_tool(hub, cfg, TOOL, est, {"session_id": "s"}, {"municipio_divipola": "25175"})
+    assert len(llamadas) == 1 and "por_pagina" not in llamadas[0]
+
+
+@pytest.mark.asyncio
+async def test_presupuesto_de_paginas_agotado_queda_como_muestra(store):
+    hub, cfg, est, llamadas = con_paginas(chia, maximo=100, max_paginas=1)
+    out = await h.ejecutar_tool(hub, cfg, TOOL, est, {"session_id": "s"}, {"municipio_divipola": "25175"})
+    assert len(llamadas) == 1 and len(la_capa(store)) == 100
+    assert out.delta["result_layer_ref"]["name"].endswith("(muestra: 100 de 135)")
+    assert "capa incompleta: 100 de 135 (1 página, 0 créditos): se llegó al tope de 1 páginas" in out.observation
+
+
+@pytest.mark.asyncio
+async def test_presupuesto_de_creditos(store):
+    def caro(args):
+        s = copy.deepcopy(chia(args))
+        s["creditos"] = 2
+        return s
+
+    hub, cfg, est, llamadas = con_paginas(caro, maximo=100, max_creditos_por_capa=3)
+    out = await h.ejecutar_tool(hub, cfg, TOOL, est, {"session_id": "s"}, {"municipio_divipola": "25175"})
+    assert len(llamadas) == 1
+    assert "pasaría el tope de 3 créditos por capa" in out.observation
+
+
+@pytest.mark.asyncio
+async def test_si_falla_la_pagina_k_queda_lo_traido_y_se_dice(store):
+    def falla(args):
+        if args.get("pagina") == 2:
+            raise McpError("fuente_lenta: la fuente no respondió a tiempo")
+        return chia(args)
+
+    hub, cfg, est, _ = con_paginas(falla, maximo=100)
+    out = await h.ejecutar_tool(hub, cfg, TOOL, est, {"session_id": "s"}, {"municipio_divipola": "25175"})
+    assert out.success and len(la_capa(store)) == 100
+    assert "la página 2 falló: fuente_lenta" in out.observation
+    assert out.delta["result_layer_ref"]["name"].endswith("(muestra: 100 de 135)")
+
+
+def _predios(desde: int, n: int) -> dict:
+    """Páginas que dicen `truncado` hasta el final y sin `datos.total`: manda `completitud.total`."""
+    return {"contrato": "rt/1", "estado": "encontrado", "zona_usada": {"nombre": "CHÍA"},
+            "datos": {"elementos": [{"npn": f"25175{desde + i:015d}"} for i in range(n)]},
+            "procedencia": [{"completitud": {"vistos": 100, "total": 190, "truncado": True}}],
+            "geo_result": {"geo_result": "1", "facts": {}, "artifacts": [{
+                "kind": "feature_collection", "name": "predios", "crs": "EPSG:4326",
+                "data": {"type": "FeatureCollection", "features": [
+                    {"type": "Feature", "geometry": {"type": "Point", "coordinates": [-74.0 + (desde + i) / 1e4, 4.8]},
+                     "properties": {"elemento": i}} for i in range(n)]}}]}}
+
+
+@pytest.mark.asyncio
+async def test_no_se_fia_de_truncado_y_para_en_una_pagina_repetida(store):
+    hub, cfg, est, llamadas = con_paginas(
+        lambda a: _predios(0, 100) if a.get("pagina") is None else _predios(100, 90), maximo=100)
+    out = await h.ejecutar_tool(hub, cfg, TOOL, est, {"session_id": "s"}, {"municipio_divipola": "25175"})
+    feats = la_capa(store)
+    assert len(llamadas) == 2 and len(feats) == 190
+    # el puntero de cada página apunta a SU fila: el rasgo 150 es el predio 150, no el 50 de la página 1
+    assert feats[150]["properties"] == {"npn": f"25175{150:015d}"}
+    assert len({f["properties"]["npn"] for f in feats}) == 190
+    assert "capa completa: 190 de 190 (2 páginas" in out.observation
+
+    store.capas.clear()
+    hub, cfg, est, llamadas = con_paginas(lambda a: _predios(0, 100), maximo=100)  # la página 2 repite la 1
+    out = await h.ejecutar_tool(hub, cfg, TOOL, est, {"session_id": "s"}, {"municipio_divipola": "25175"})
+    assert len(llamadas) == 2 and len(la_capa(store)) == 100
+    assert "la página 2 no trajo elementos nuevos" in out.observation

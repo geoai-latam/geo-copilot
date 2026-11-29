@@ -34,26 +34,42 @@ def _valor_de_columna(v: Any) -> Any:
     return json.dumps(v, ensure_ascii=False, default=str) if isinstance(v, (dict, list)) else v
 
 
+def fila_del_rasgo(props: dict, posicion: int, elementos: list | None) -> tuple[dict | None, bool]:
+    """(la fila de `datos.elementos` de un rasgo, si la encontró por su puntero).
+
+    Sin `geometria`, el rasgo trae solo su puntero (`properties.elemento`). Con `geometria: true`, Terrnova
+    pone los atributos en el rasgo, en el mismo orden que `datos.elementos`: su fila es la de su posición si
+    el rasgo ya la contiene.
+    """
+    if not elementos:
+        return None, False
+    i = props.get(CLAVE_ELEMENTO)
+    if isinstance(i, int) and not isinstance(i, bool) and 0 <= i < len(elementos) and isinstance(elementos[i], dict):
+        return elementos[i], True
+    if 0 <= posicion < len(elementos) and isinstance(fila := elementos[posicion], dict) and fila and all(
+            props.get(k) == _valor_de_columna(v) for k, v in fila.items()):
+        return fila, False
+    return None, False
+
+
 def unir_atributos(fc: Any, elementos: list | None) -> tuple[Any, int]:
-    """(la colección con los atributos de cada rasgo, cuántos se unieron).
+    """(la colección con los atributos de cada rasgo, cuántos rasgos llevan su fila).
 
     Cada rasgo que apunta a una fila existente toma sus atributos; lo que el rasgo ya traía (salvo el
-    puntero) se conserva encima. Un rasgo sin puntero válido queda como vino.
+    puntero) se conserva encima. Uno que ya trae su fila cuenta como unido; uno sin fila queda como vino.
     """
     if not (isinstance(fc, dict) and isinstance(fc.get("features"), list) and elementos):
         return fc, 0
     unidos, rasgos = 0, []
-    for f in fc["features"]:
+    for j, f in enumerate(fc["features"]):
         props = (f.get("properties") or {}) if isinstance(f, dict) else {}
-        i = props.get(CLAVE_ELEMENTO)
-        if not (isinstance(i, int) and not isinstance(i, bool) and 0 <= i < len(elementos)
-                and isinstance(elementos[i], dict)):
+        fila, por_puntero = fila_del_rasgo(props, j, elementos)
+        unidos += fila is not None
+        if not por_puntero or fila is None:
             rasgos.append(f)
             continue
-        fila = {k: _valor_de_columna(v) for k, v in elementos[i].items()}
         resto = {k: v for k, v in props.items() if k != CLAVE_ELEMENTO}
-        rasgos.append({**f, "properties": {**fila, **resto}})
-        unidos += 1
+        rasgos.append({**f, "properties": {**{k: _valor_de_columna(v) for k, v in fila.items()}, **resto}})
     return {**fc, "features": rasgos}, unidos
 
 
