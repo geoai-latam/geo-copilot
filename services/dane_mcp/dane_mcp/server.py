@@ -1,7 +1,7 @@
 """dane-mcp — Censo Nacional de Población y Vivienda 2018 (CNPV) integrado al Marco Geoestadístico (MGN).
 
-«¿Cuántas personas censó el DANE en Chía en 2018?», «¿cuántas personas mayores de 60 hay en estas manzanas?», «¿qué manzanas
-no tienen alcantarillado?». Tres herramientas:
+«¿Cuántas personas censó el DANE en Chía en 2018?», «¿cuántas personas mayores de 60 hay en estas
+manzanas?», «¿qué manzanas no tienen alcantarillado?». Tres herramientas:
 
 - `dane_variables`: las variables censales de un nivel (manzana o municipio) con la descripción del DANE.
 - `dane_municipios`: municipios por nombre o código DIVIPOLA con sus totales OFICIALES del censo y, si se

@@ -1,8 +1,8 @@
 # 23 · Censo 2018 del DANE (CNPV + MGN) — `dane-mcp`
 
-«¿Cuántas personas censó el DANE en Chía en 2018?», «¿cuántas personas viven en la localidad de Chapinero?», «¿qué manzanas no
-tienen alcantarillado?». `dane-mcp` (`services/dane_mcp/`, puerto 9920) une el **Censo Nacional de Población
-y Vivienda 2018** al **Marco Geoestadístico Nacional**.
+«¿Cuántas personas censó el DANE en Chía en 2018?», «¿cuántas personas viven en la localidad de
+Chapinero?», «¿qué manzanas no tienen alcantarillado?». `dane-mcp` (`services/dane_mcp/`, puerto 9920)
+une el **Censo Nacional de Población y Vivienda 2018** al **Marco Geoestadístico Nacional**.
 
 ## Herramientas
 
