@@ -72,3 +72,14 @@ async def test_un_visor_tambien_puede_hacer_la_cuenta():
         restaurar_principal(t)
     assert out.success, out.observation
     assert json.loads(out.observation)["resultado_en_formato_colombiano"] == "2.960,518"
+
+
+@pytest.mark.asyncio
+async def test_una_division_que_no_termina_se_muestra_redondeada_y_lo_dice():
+    from geo_copilot.orchestrator.capabilities_core import _calcular
+
+    out = await _calcular(None, {}, {"expresion": "3779.67/8051.09*100"})
+    hechos = json.loads(out.observation)
+    assert hechos["resultado_en_formato_colombiano"] == "46,9461"
+    assert "redondeado a 4" in hechos["redondeo"]
+    assert hechos["resultado"].startswith("46.946065688")

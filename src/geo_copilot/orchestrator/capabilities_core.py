@@ -206,6 +206,11 @@ def _muchas_tools_mcp(graph: Any) -> bool:
     return hay_demasiadas(graph, get_settings().mcp_tools_umbral)
 
 
+#: más decimales que esto solo salen de una división que no termina; entonces se muestra con _DECIMALES_LEGIBLES
+_DECIMALES_EXACTOS = 12
+_DECIMALES_LEGIBLES = 4
+
+
 async def _calcular(graph: Any, working: dict, args: dict) -> ToolOutcome:
     import json
 
@@ -216,10 +221,16 @@ async def _calcular(graph: Any, working: dict, args: dict) -> ToolOutcome:
         valor = calcular(expresion)
     except ErrorDeCalculo as exc:
         return ToolOutcome(f"No se pudo calcular «{expresion[:200]}»: {exc}", success=False)
-    return ToolOutcome(json.dumps({
-        "expresion": expresion, "resultado": format(valor.normalize(), "f"),
-        "resultado_en_formato_colombiano": en_formato_colombiano(valor),
-    }, ensure_ascii=False), success=True)
+    exacto = format(valor.normalize(), "f")
+    hechos = {"expresion": expresion, "resultado": exacto}
+    if len(exacto.partition(".")[2]) > _DECIMALES_EXACTOS:
+        # una división que no termina llena la precisión de Decimal (46,946065688000009936…): el texto para
+        # el usuario va redondeado y se dice; el valor completo sigue en `resultado`
+        hechos["resultado_en_formato_colombiano"] = en_formato_colombiano(round(valor, _DECIMALES_LEGIBLES))
+        hechos["redondeo"] = f"la división no es exacta: redondeado a {_DECIMALES_LEGIBLES} decimales"
+    else:
+        hechos["resultado_en_formato_colombiano"] = en_formato_colombiano(valor)
+    return ToolOutcome(json.dumps(hechos, ensure_ascii=False), success=True)
 
 
 async def _find_tools(graph: Any, working: dict, args: dict) -> ToolOutcome:
