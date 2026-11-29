@@ -44,6 +44,15 @@ class _CapaDemasiadoGrande(Exception):
         self.n, self.maximo, self.bbox = n, maximo, bbox
 
 
+#: Navegador 2026-11-03 (Terrnova): con un lugar NOMBRADO («áreas protegidas en Chía») y el mapa vacío,
+#: las referencias listadas eran todas del mapa, y la única que podía dar un polígono era `dibujo`: el
+#: agente le pedía al usuario dibujarlo. El nombre ya es el DÓNDE; lo que falta es convertirlo en capa.
+LUGAR_NOMBRADO = (
+    "Un lugar que el usuario NOMBRÓ (una dirección, un barrio, un municipio) no se le pide dibujar ni "
+    "marcar: si tienes una herramienta que dé la geometría o el punto de un lugar por su nombre (un "
+    "geocodificador), tráelo tú como capa con ella y pasa esa capa."
+)
+
 _REFERENCIA_GEO = {
     "type": "string",
     "description": (
@@ -51,7 +60,7 @@ _REFERENCIA_GEO = {
         "actual, p. ej. lo que acabas de consultar), el id `ds_…` de un dataset del "
         "workspace, el [id] (o el nombre exacto) de una capa de 'CAPAS EN EL MAPA', `seleccion` (solo lo "
         "SELECCIONADO en el mapa), `viewport` (la zona visible del mapa), `dibujo` (lo último que "
-        "DIBUJÓ el usuario) o `punto` (el PUNTO MARCADO por el usuario: su «aquí»)."
+        "DIBUJÓ el usuario) o `punto` (el PUNTO MARCADO por el usuario: su «aquí»). " + LUGAR_NOMBRADO
     ),
 }
 
@@ -459,7 +468,8 @@ async def _resolver_geo(est: EstadoTool, working: dict, args: dict) -> tuple[dic
         if fc is None:
             if acepta & {"geometry", "bbox", "layer_ref", "geojson_geometry"}:
                 return args, (f"`{valor}` no es una capa de esta sesión para el argumento `{nombre}`. "
-                              f"{_pista_de_lugar(valor)}Referencias válidas ahora: {_referencias_validas(working)}")
+                              f"{_pista_de_lugar(valor) or LUGAR_NOMBRADO + ' '}"
+                              f"Referencias válidas ahora: {_referencias_validas(working)}")
             continue
         valor_geo, motivo = _valor_de_capa(fc, acepta, spec)
         if motivo:

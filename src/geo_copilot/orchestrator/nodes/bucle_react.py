@@ -93,8 +93,9 @@ def _pedido(state: Mapping[str, Any], query: str) -> str:
         # resolverlo viendo el mapa (sus hechos están arriba).
         pedido = (f"{query}\n\n(Un paso anterior de este turno juzgó que esta consulta es ambigua y propuso "
                   f"preguntar: «{state['final_response']}». Decide tú: si con lo que hay en el mapa ya no es "
-                  "ambigua, resuélvela; si lo que falta es DÓNDE o SOBRE QUÉ del mapa, pídeselo con "
-                  "request_map_input; si falta otra cosa, pregúntalo con answer.)")
+                  "ambigua, resuélvela; un lugar que el usuario NOMBRÓ ya es el DÓNDE (búscalo tú con tus "
+                  "herramientas, no se lo pidas en el mapa); si lo que falta es DÓNDE o SOBRE QUÉ del mapa, "
+                  "pídeselo con request_map_input; si falta otra cosa, pregúntalo con answer.)")
     elif _pide_fuente(state):
         # Plan de fiabilidad F1: el router juzgó que contestar exige datos de una fuente y no lo dejó
         # responder de memoria; ese juicio llega como hecho. Qué consultar lo decide el bucle.

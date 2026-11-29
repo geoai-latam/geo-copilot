@@ -30,6 +30,7 @@ from geo_copilot.orchestrator.capacidades_operaciones import (
 )
 from geo_copilot.orchestrator.layer_resolution import capa_de_dataset, copia_de_capa_actualizada
 from geo_copilot.platform.capabilities import Capability, ToolOutcome
+from geo_copilot.platform.mcp.referencias import LUGAR_NOMBRADO
 from geo_copilot.platform.workspace.context import store_actual
 
 logger = get_logger(__name__)
@@ -44,7 +45,7 @@ _DATASET = {
     "`seleccion` (solo lo seleccionado en el mapa), `punto` (el punto marcado AHORA; si el mapa no tiene "
     "PUNTO MARCADO, el «aquí» del usuario no está en el mapa: pídelo con `request_map_input`), `viewport` (la zona "
     "visible), `dibujo` (lo último que DIBUJÓ el usuario), el id de un dataset del workspace (`ds_…` de 'DATASETS DEL WORKSPACE') "
-    "o el [id] de la capa en 'CAPAS EN EL MAPA' si trae dataset.",
+    "o el [id] de la capa en 'CAPAS EN EL MAPA' si trae dataset. " + LUGAR_NOMBRADO,
 }
 
 
