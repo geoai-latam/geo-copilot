@@ -76,9 +76,12 @@ async def test_el_aviso_de_pagina_llega_al_llm_cuando_se_pinta_la_capa(monkeypat
     monkeypatch.setattr("geo_copilot.platform.workspace.context.store_actual", lambda: Store())
     hub, cfg, est = _hub_y_est(_sobre(con_geo=True))
     out = await h.ejecutar_tool(hub, cfg, "t", est, {"session_id": "s"}, {"municipio_divipola": "25899"})
-    assert out.success and "RECORTADO" in out.observation
+    # PR 6: las filas ya están en la capa: no se repiten en los hechos, y la observación cabe entera
+    assert out.success and "RECORTADO" not in out.observation
     assert AVISO in out.observation
-    assert out.facts["datos"]["total"] == 112  # los hechos siguen completos para el resto del núcleo
+    assert "(muestra: 50 de 112)" in out.observation  # la capa dice que es una página
+    assert out.facts["datos"]["total"] == 112  # el total y los conteos siguen en los hechos
+    assert "SEDE EDUCATIVA NUMERO 7" not in out.observation
 
 
 def test_el_juez_tambien_ve_el_aviso_de_pagina():

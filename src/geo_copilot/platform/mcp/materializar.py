@@ -13,6 +13,16 @@ from typing import Any
 
 from geo_copilot.core.logging import get_logger
 from geo_copilot.platform.capabilities import ToolOutcome
+from geo_copilot.platform.mcp.capa_rt1 import (
+    elementos_del_sobre,
+    es_rt1,
+    hechos_sin_filas,
+    marca_rt1,
+    nombre_descriptivo,
+    nombre_unico,
+    nombres_en_uso,
+    unir_atributos,
+)
 from geo_copilot.platform.mcp.config import ServerConfig
 from geo_copilot.platform.mcp.connection import McpError
 from geo_copilot.platform.mcp.referencias import (  # noqa: F401
@@ -27,6 +37,9 @@ logger = get_logger(__name__)
 
 
 _SALIDAS_DE_CAPA = {"feature_collection", "feature_ref", "table"}
+
+#: Clave del GeoResult con los hechos que añade el NÚCLEO (p. ej. la paginación): van a los avisos.
+AVISOS_DEL_NUCLEO = "avisos_del_nucleo"
 
 #: Hechos para el LLM sobre las capas vectoriales del resultado (como `capa_raster.estado`). Solo se
 #: dibuja una capa vectorial: la primera del resultado (`_delta_de_capas` la deja como
@@ -202,6 +215,9 @@ def _filas_que_caben(obs: dict, prefijo: str) -> None:
         return len(prefijo) + len(json.dumps({**obs, "contenido": contenido}, ensure_ascii=False,
                                              default=str)) <= tope
 
+    if not filas and isinstance((obs.get("contenido") or {}).get("campos"), dict) and not cabe(obs["contenido"]):
+        _resumen_que_cabe(obs, cabe)
+        return
     if not filas or cabe(obs["contenido"]):
         return
     vistas: list[dict] = []
@@ -210,6 +226,25 @@ def _filas_que_caben(obs: dict, prefijo: str) -> None:
             break
         vistas.append(fila)
     obs["contenido"] = {"elementos": vistas, "aviso": _aviso_filas(len(vistas), len(filas))}
+
+
+def _resumen_que_cabe(obs: dict, cabe: Any) -> None:
+    """El resumen por campo de una capa grande, con los campos que caben ENTEROS; los demás, por su nombre.
+
+    PR 6 (Terrnova): las sedes de Chía tienen 22 columnas; el resumen se cortaba a mitad de un campo
+    y el LLM no sabía qué columnas tenía la capa para colorearla «por sector».
+    """
+    contenido = obs["contenido"]
+    campos: dict = contenido["campos"]
+    vistos: dict = {}
+    for nombre, resumen in campos.items():
+        prueba = {**contenido, "campos": {**vistos, nombre: resumen}, "otras_columnas": [
+            c for c in campos if c not in vistos and c != nombre]}
+        if not cabe(prueba):
+            break
+        vistos[nombre] = resumen
+    resto = [c for c in campos if c not in vistos]
+    obs["contenido"] = {**contenido, "campos": vistos, **({"otras_columnas": resto} if resto else {})}
 
 
 def _delta_de_capas(capas: list[dict], capa_fc: dict | None, gr: dict, tabla: list | None, delta: dict) -> None:
@@ -242,21 +277,44 @@ async def _materializar(cfg: ServerConfig, tool: str, gr: dict, working: dict, a
                       # lo que declara un servidor no confiable no se guarda: persistiría en el prompt
                       # de los turnos siguientes, cuando su marca de no confiable ya pasó (dura un turno)
                       source_version=fuente_declarada(gr.get("facts") or {}) if cfg.trust != "untrusted" else None)
-    capas: list[dict] = []
+    hechos = gr.get("facts") or {}
     delta: dict[str, Any] = {}
-    avisos: list[str] = []
+    avisos: list[str] = [str(a) for a in gr.get(AVISOS_DEL_NUCLEO) or []]
+    capas, tabla, fallidas, unidos = await _cargar_artefactos(cfg, tool, gr, working, prov, store, sesion,
+                                                              delta, avisos, titulo=titulo)
+    if capas and unidos:
+        # las filas ya son las columnas de la capa: en los hechos, solo cuántas son y dónde están
+        hechos = hechos_sin_filas(hechos, str(capas[0].get("name")), int(capas[0].get("feature_count") or 0))
+        gr = {**gr, "facts": hechos}
+    capa_fc: dict | None = None
+    if capas and (capas[0].get("feature_count") or 0) <= 5000 and store is not None:
+        capa_fc = await store.to_geojson(sesion, capas[0]["id"], limit=5000)
+    _delta_de_capas(capas, capa_fc, gr, tabla, delta)
+    # Sin ninguna capa ni tabla y con artefactos que fallaron, el paso FALLÓ aunque haya hechos: el
+    # usuario no ve nada en el mapa (MCP: los fallos de ejecución van como error, con su causa).
+    fallo = bool(fallidas) and not capas and tabla is None
+    return ToolOutcome(_observacion(cfg, gr, capas, tabla, delta, avisos, fallidas),
+                       success=bool(capas or tabla is not None or delta or gr.get("facts")) and not fallo,
+                       delta=delta, facts=hechos)
+
+
+async def _cargar_artefactos(cfg: ServerConfig, tool: str, gr: dict, working: dict, prov: Any, store: Any,
+                             sesion: str, delta: dict, avisos: list[str], *, titulo: str | None
+                             ) -> tuple[list[dict], list | None, list[dict], int]:
+    """(capas, filas de tabla, artefactos fallidos, rasgos que tomaron sus atributos del sobre)."""
+    capas: list[dict] = []
     fallidas: list[dict] = []
-    tabla: list[dict] | None = None
-    muestra = _marca_de_muestra(gr.get("facts") or {})
+    tabla: list | None = None
+    hechos = gr.get("facts") or {}
+    usados = nombres_en_uso(working)
+    primera, unidos = True, 0
     for art in gr.get("artifacts") or []:
-        kind = art.get("kind")
         nombre = str(art.get("name") or f"{cfg.id} · {tool}")
-        if titulo and kind in _SALIDAS_DE_CAPA:
-            nombre, titulo = titulo, None  # la primera capa lleva el nombre que eligió el LLM
-        if muestra and kind in _SALIDAS_DE_CAPA:
-            # V5 (archivos): el agente trajo 10 de 22.387 lotes, los analizó y dio su promedio como el de
-            # todos. Que la capa diga lo que es: lo ven el LLM, el análisis siguiente y el usuario.
-            nombre, muestra = f"{nombre[:60]} {muestra}", None
+        if art.get("kind") in _SALIDAS_DE_CAPA:
+            art, nombre, n = _capa_preparada(art, nombre, hechos, titulo if primera else None, primera,
+                                             usados, avisos)
+            unidos += n
+            primera = False
         try:
             capa, filas = await _cargar_artefacto(cfg, art, nombre, store, sesion, prov, delta, avisos)
         except Exception as exc:  # noqa: BLE001 — un artefacto inválido se informa y se sigue con los demás
@@ -267,18 +325,30 @@ async def _materializar(cfg: ServerConfig, tool: str, gr: dict, working: dict, a
             continue
         if capa is not None:
             capas.append(capa)
+            usados.add(str(capa.get("name") or nombre).strip().casefold())
         if filas is not None:
             tabla = filas
-    capa_fc: dict | None = None
-    if capas and (capas[0].get("feature_count") or 0) <= 5000 and store is not None:
-        capa_fc = await store.to_geojson(sesion, capas[0]["id"], limit=5000)
-    _delta_de_capas(capas, capa_fc, gr, tabla, delta)
-    # Sin ninguna capa ni tabla y con artefactos que fallaron, el paso FALLÓ aunque haya hechos: el
-    # usuario no ve nada en el mapa (MCP: los fallos de ejecución van como error, con su causa).
-    fallo = bool(fallidas) and not capas and tabla is None
-    return ToolOutcome(_observacion(cfg, gr, capas, tabla, delta, avisos, fallidas),
-                       success=bool(capas or tabla is not None or delta or gr.get("facts")) and not fallo,
-                       delta=delta, facts=gr.get("facts") or {})
+    return capas, tabla, fallidas, unidos
+
+
+def _capa_preparada(art: dict, nombre: str, hechos: dict, titulo: str | None, primera: bool,
+                    usados: set[str], avisos: list[str]) -> tuple[dict, str, int]:
+    """(el artefacto con los atributos unidos, su nombre en el mapa, cuántos rasgos se unieron): el título del LLM o el de la fuente
+    con su zona, la marca de muestra (solo la primera capa) y « (2)» si ya hay una capa que se llama así."""
+    recibidos, unidos = None, 0
+    if art.get("kind") == "feature_collection":
+        data, unidos = unir_atributos(art.get("data"), elementos_del_sobre(hechos))
+        art = {**art, "data": data}
+        recibidos = len((data or {}).get("features") or []) if isinstance(data, dict) else None
+    nombre = titulo or nombre_descriptivo(nombre, hechos)
+    if primera and (muestra := marca_rt1(hechos, recibidos) if es_rt1(hechos) else _marca_de_muestra(hechos)):
+        # V5 (archivos): el agente trajo 10 de 22.387 lotes, los analizó y dio su promedio como el de
+        # todos. Que la capa diga lo que es: lo ven el LLM, el análisis siguiente y el usuario.
+        nombre = f"{nombre if len(nombre) <= 80 else nombre[:79] + '…'} {muestra}"
+    unico = nombre_unico(nombre, usados)
+    if unico != nombre:
+        avisos.append(f"ya había una capa «{nombre}» en el mapa: esta se llama «{unico}» (nómbrala así)")
+    return art, unico, unidos
 
 
 def fuente_declarada(hechos: dict) -> str | None:
