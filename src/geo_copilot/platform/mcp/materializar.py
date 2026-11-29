@@ -241,7 +241,7 @@ def _resumen_que_cabe(obs: dict, cabe: Any) -> None:
         prueba = {**contenido, "campos": {**vistos, nombre: resumen}, "otras_columnas": [
             c for c in campos if c not in vistos and c != nombre]}
         if not cabe(prueba):
-            break
+            continue  # uno largo no deja fuera a los cortos que siguen (`sector`, `zona`)
         vistos[nombre] = resumen
     resto = [c for c in campos if c not in vistos]
     obs["contenido"] = {**contenido, "campos": vistos, **({"otras_columnas": resto} if resto else {})}

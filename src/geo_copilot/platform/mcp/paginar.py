@@ -175,8 +175,11 @@ async def completar(con: McpConnection, tool: str, args: dict, gr: Any, plan: Pl
     capa = _Capa()
     capa.sumar(primera[1], elementos_del_sobre(hechos))
     paginas, creditos, motivo = 1, _creditos(gr), None
+    # lo que puede costar la página siguiente: la más cara hasta ahora (una primera página servida de la
+    # caché cuesta 0, y con ella sola el tope de créditos no frenaba nada)
+    mas_cara = creditos
     while capa.cuantos < total and motivo is None:
-        motivo = _sin_presupuesto(plan.pol, paginas, capa.cuantos, creditos, _creditos(gr))
+        motivo = _sin_presupuesto(plan.pol, paginas, capa.cuantos, creditos, mas_cara)
         if motivo:
             break
         paginas += 1
@@ -184,6 +187,7 @@ async def completar(con: McpConnection, tool: str, args: dict, gr: Any, plan: Pl
         if pagina is None:
             break
         creditos += _creditos(pagina)
+        mas_cara = max(mas_cara, _creditos(pagina))
         col = _coleccion(pagina)
         if col is None or not capa.sumar(col[1], elementos_del_sobre(pagina.get("facts") or {})):
             motivo = f"la página {paginas} no trajo elementos nuevos"

@@ -233,3 +233,30 @@ async def test_sin_paginar_los_sin_ubicacion_tampoco_se_pierden(store):
     assert "muestra" not in out.delta["result_layer_ref"]["name"]
     assert out.facts["datos"]["elementos_sin_ubicacion"] == [{"id_captacion": 0, "autoridad": "CDMB"}]
     assert len(la_capa(store)) == 5
+
+
+@pytest.mark.asyncio
+async def test_una_primera_pagina_gratis_de_la_cache_no_desactiva_el_tope_de_creditos(store):
+    """Producción (2026-11-29): la primera llamada servida de la caché cuesta 0 y las demás cobran; con
+    solo la primera como estimación el tope de créditos no frenaba ninguna página."""
+    def caro(args):
+        s = copy.deepcopy(_predios(100 * ((args.get("pagina") or 1) - 1), 100))
+        s["procedencia"][0]["completitud"]["total"] = 500
+        s["creditos"] = 0 if args.get("pagina") is None else 20
+        return s
+
+    hub, cfg, est, llamadas = con_paginas(caro, maximo=100, max_creditos_por_capa=30)
+    out = await h.ejecutar_tool(hub, cfg, TOOL, est, {"session_id": "s"}, {"municipio_divipola": "25175"})
+    assert len(llamadas) == 2  # la página 3 costaría otros 20: 40 > 30
+    assert "capa incompleta: 200 de 500 (2 páginas, 20 créditos): la página siguiente pasaría el tope de 30" \
+        in out.observation
+
+
+def test_el_resumen_por_campo_no_deja_fuera_los_cortos_por_uno_largo():
+    from geo_copilot.platform.mcp.materializar import _resumen_que_cabe
+
+    obs = {"contenido": {"campos": {"a": {"distintos": 2}, "largo": {"ejemplos": ["x" * 500]},
+                                    "b": {"distintos": 3}}}}
+    _resumen_que_cabe(obs, lambda c: len(str(c)) < 300)
+    assert obs["contenido"]["campos"] == {"a": {"distintos": 2}, "b": {"distintos": 3}}
+    assert obs["contenido"]["otras_columnas"] == ["largo"]
