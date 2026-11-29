@@ -75,6 +75,19 @@ def _capa_de(valor: Any, working: dict) -> Any:
 _DE_VISTA = frozenset({"save_view", "compare", "end_compare", "set_time"})
 
 
+def _capa_desconocida(cmd: Any, capas: dict, previas_turno: dict) -> ToolOutcome | None:
+    """El rechazo si la orden nombra una capa que no está en el mapa ni se añadió en este turno."""
+    referidas = [cmd.layer_id, cmd.args.relative_to if cmd.op == "reorder" else None]
+    for lid in referidas:
+        if lid and lid != ACTIVA and lid not in capas and lid not in previas_turno:
+            validas = ", ".join([*(f"[{i}] «{n}»" for i, n in capas.items()),
+                                 *(f"[{i}] «{n}» (de este turno)" for i, n in previas_turno.items())])
+            validas = validas or "(el mapa no tiene capas)"
+            return ToolOutcome(f"la capa [{lid}] no está en el mapa. Capas: {validas}; o `{ACTIVA}`",
+                               success=False)
+    return None
+
+
 async def _map_command(graph: Any, working: dict, args: dict) -> ToolOutcome:  # noqa: C901, PLR0912, PLR0915
     orden = {k: v for k, v in args.items() if v is not None}
     if "layer_id" in orden:
@@ -94,16 +107,8 @@ async def _map_command(graph: Any, working: dict, args: dict) -> ToolOutcome:  #
                            success=False)
     capas = _capas_del_mapa(working)
     previas_turno = _capas_previas_del_turno(working)
-    referidas = [cmd.layer_id]
-    if cmd.op == "reorder":
-        referidas.append(cmd.args.relative_to)
-    for lid in referidas:
-        if lid and lid != ACTIVA and lid not in capas and lid not in previas_turno:
-            validas = ", ".join([*(f"[{i}] «{n}»" for i, n in capas.items()),
-                                 *(f"[{i}] «{n}» (de este turno)" for i, n in previas_turno.items())])
-            validas = validas or "(el mapa no tiene capas)"
-            return ToolOutcome(f"la capa [{lid}] no está en el mapa. Capas: {validas}; o `{ACTIVA}`",
-                               success=False)
+    if (rechazo := _capa_desconocida(cmd, capas, previas_turno)) is not None:
+        return rechazo
     if cmd.op == "compare":
         # FH.10: cada lado es una capa del mapa ([id] o nombre exacto) o un raster de ESTE turno
         del_turno = [str(i.get("name")) for i in [*(working.get("imagery_previas") or []),
