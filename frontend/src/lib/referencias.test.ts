@@ -38,6 +38,10 @@ describe('FH.7 — enlaces al mapa en la respuesta', () => {
     expect(trocear('fin [[layer:activa?x]] .')).toEqual([{ texto: 'fin  .' }])
   })
 
+  it('un [[descarga:…]] malformado (sin capa) tampoco sale crudo', () => {
+    expect(trocear('Aquí: [[descarga:|Descargar «Lotes»]] y [[descarga:]].')).toEqual([{ texto: 'Aquí: Descargar «Lotes» y .' }])
+  })
+
   it('resuelve la capa: `activa` = la que dejó ese turno; ds_ por dataset; id; nombre', () => {
     const capas = [lotes, teselas]
     expect(resolverCapa({ capa: 'activa' }, capas, ['layer-1'])?.id).toBe('layer-1')
