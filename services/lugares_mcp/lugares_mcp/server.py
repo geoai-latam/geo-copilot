@@ -10,7 +10,10 @@ Dos herramientas, para que decida quien pide (el LLM) y no el servidor:
 - `lugares_limite`: el límite (polígono) del candidato elegido, como capa — con él el NDVI, un
   recorte o un conteo operan sobre el lugar real, no sobre un rectángulo.
 
-Fuente: Nominatim (OpenStreetMap). Su política de uso pide identificarse (User-Agent con contacto),
+Y `lugares_direccion` (2026-11-29): una DIRECCIÓN a su punto, con el puntaje y el tipo de coincidencia
+(placa, interpolación, solo la vía) como hechos; proveedor configurable (`direcciones.py`, Esri por defecto).
+
+Fuente de nombres y límites: Nominatim (OpenStreetMap). Su política de uso pide identificarse (User-Agent con contacto),
 máximo 1 petición por segundo y guardar en caché: se cumple aquí. En producción, `LUGARES_NOMINATIM_URL`
 puede apuntar a un Nominatim propio.
 """
@@ -39,6 +42,8 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 
+from lugares_mcp import direcciones
+
 NOMINATIM = os.environ.get("LUGARES_NOMINATIM_URL", "https://nominatim.openstreetmap.org").rstrip("/")
 USER_AGENT = os.environ.get("LUGARES_USER_AGENT", "geo-copilot/1.0 (lugares-mcp)")
 #: segundos mínimos entre peticiones a Nominatim (su política: 1 por segundo como máximo)
@@ -56,12 +61,12 @@ MAX_CANDIDATOS = 10
 FUENTE = "OpenStreetMap vía Nominatim: cartografía colaborativa, NO de una entidad oficial"
 LICENCIA = "ODbL 1.0 — © colaboradores de OpenStreetMap"
 
-SCOPES = {"lugares_buscar": "lugares:read", "lugares_limite": "lugares:read"}
+SCOPES = {"lugares_buscar": "lugares:read", "lugares_limite": "lugares:read", "lugares_direccion": "lugares:read"}
 runner = ToolRunner(timeout_s=45, service="lugares-mcp")
 mcp = FastMCP(
     "lugares-mcp",
-    instructions="Geocodificación: de un nombre de lugar (municipio, barrio, ciudad, dirección) a sus "
-                 "candidatos y al límite del elegido.",
+    instructions="Geocodificación: de un nombre de lugar (municipio, barrio, ciudad) a sus candidatos y al "
+                 "límite del elegido, y de una dirección (vía y número) a su punto.",
     stateless_http=True, json_response=True,
     transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
 )
@@ -79,8 +84,13 @@ _cache: OrderedDict[tuple, Any] = OrderedDict()
 _CACHE_MAX = 512
 
 
-def _pedir(ruta: str, params: dict[str, Any]) -> Any:
-    clave = (ruta, tuple(sorted(params.items())))
+def _pedir(ruta: str, params: dict[str, Any], *, base: str | None = None) -> Any:
+    """GET a Nominatim (o a `base`, p. ej. el geocodificador de direcciones), espaciado y en caché.
+
+    El token (`token`) no entra en la clave de la caché: la respuesta es la misma con cualquiera.
+    """
+    base = base or NOMINATIM
+    clave = (base, ruta, tuple(sorted((k, v) for k, v in params.items() if k != "token")))
     if clave in _cache:
         _cache.move_to_end(clave)
         return _cache[clave]
@@ -90,7 +100,7 @@ def _pedir(ruta: str, params: dict[str, Any]) -> Any:
         if espera > 0:
             time.sleep(espera)
         try:
-            r = httpx.get(f"{NOMINATIM}{ruta}", params=params, headers={"User-Agent": USER_AGENT},
+            r = httpx.get(f"{base}{ruta}", params=params, headers={"User-Agent": USER_AGENT},
                           timeout=TIMEOUT_S)
         except httpx.HTTPError as exc:
             raise ErrorLugares(f"el geocodificador no respondió: {type(exc).__name__}") from exc
@@ -99,6 +109,8 @@ def _pedir(ruta: str, params: dict[str, Any]) -> Any:
     if r.status_code != 200:
         raise ErrorLugares(f"el geocodificador respondió HTTP {r.status_code}")
     datos = r.json()
+    if isinstance(datos, dict) and "error" in datos:
+        return datos  # un error dentro de un 200 (Esri: token vencido, servicio ocupado) no se guarda en caché
     _cache[clave] = datos
     if len(_cache) > _CACHE_MAX:
         _cache.popitem(last=False)
@@ -153,14 +165,15 @@ def _area_km2(geom: dict) -> float | None:
 # --- herramientas --------------------------------------------------------------------------------
 
 @mcp.tool(
-    description="Busca un lugar por su NOMBRE (municipio, ciudad, barrio, localidad, vereda, dirección) y "
+    description="Busca un lugar por su NOMBRE (municipio, ciudad, barrio, localidad, vereda) y "
                 "devuelve los candidatos con sus hechos: qué es, nivel administrativo, país, si tiene límite "
                 "(polígono), su área, centro y extensión. Un nombre suele ser ambiguo (hay varios «Chía»): elige el "
                 "candidato por sus hechos y pide su límite con `lugares_limite(ref)`. Para una división "
                 "administrativa nómbrala con su tipo y su ciudad («Localidad Teusaquillo, Bogotá», «Comuna 14, "
                 "Medellín»): solo «Teusaquillo» devuelve una UPZ y una agrupación parcial, no la localidad. "
                 "`codigo_pais` (ISO, p. ej. «co») acota la búsqueda a un país. Fuente: OpenStreetMap (Nominatim), "
-                "cartografía colaborativa, no de una entidad oficial.",
+                "cartografía colaborativa, no de una entidad oficial; con una dirección (vía y número) suele dar el eje "
+                "de la vía, no la placa: para una dirección, `lugares_direccion`.",
     annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True),
     meta=geo_meta(inputs={}, outputs=[], cost="low"),
     structured_output=True,
@@ -256,6 +269,58 @@ def lugares_limite(ref: str) -> dict[str, Any]:
                           facts=hechos, style_hint={"solo_contorno": True} if es_area else None)
 
     return runner.run(limite)
+
+
+@mcp.tool(
+    description="Geocodifica una DIRECCIÓN (vía y número, p. ej. «Calle 35 # 6-29, Bogotá») y devuelve sus "
+                "candidatos como puntos en EPSG:4326, cada uno con la dirección normalizada, `lon`/`lat`, el "
+                "puntaje de coincidencia (0-100) y el tipo de coincidencia con lo que significa: la placa "
+                "(`PointAddress`), una posición interpolada sobre la calle (`StreetAddress`), o solo la vía o la "
+                "ciudad (`StreetName`, `Locality`), que no son la dirección pedida. El `lon`/`lat` de un candidato "
+                "es el punto para las herramientas que reciben un punto. `codigo_pais` (ISO de 2 o 3 letras) "
+                "acota el país. Para un lugar con nombre (municipio, barrio) y su límite, `lugares_buscar`. Cada "
+                "respuesta dice su fuente (por defecto el geocodificador mundial de Esri, no una entidad oficial) "
+                "y sus términos de uso.",
+    annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True),
+    meta=geo_meta(inputs={}, outputs=["feature_collection"], cost="low"),
+    structured_output=True,
+)
+def lugares_direccion(direccion: str, codigo_pais: str | None = None, limite: int = 3) -> dict[str, Any]:
+    return runner.run(lambda: _geocodificar_direccion(direccion, codigo_pais, limite))
+
+
+def _geocodificar_direccion(direccion: str, codigo_pais: str | None, limite: int) -> dict[str, Any]:
+    texto = (direccion or "").strip()
+    if not texto or len(texto) > 200:
+        return {"error": "falta la dirección (máximo 200 caracteres)"}
+    try:
+        prov = direcciones.proveedor()
+    except ValueError as exc:
+        return {"error": str(exc)}
+    if not direcciones.pais_valido(codigo_pais, prov):
+        return {"error": "codigo_pais debe ser ISO de 2 letras (p. ej. «co»)" + (" o de 3 («COL»)"
+                                                                                  if prov == "esri" else "")}
+    n = max(1, min(int(limite), MAX_CANDIDATOS))
+    try:
+        if prov == "esri":
+            datos = _pedir("/findAddressCandidates", direcciones.peticion_esri(texto, codigo_pais, n),
+                           base=direcciones.ESRI_URL)
+            candidatos = direcciones.candidatos_esri(datos)
+        else:
+            candidatos = direcciones.candidatos_nominatim(
+                _pedir("/search", direcciones.peticion_nominatim(texto, codigo_pais, n)))
+    except (ErrorLugares, ValueError) as exc:
+        return {"error": str(exc)}
+    origen = direcciones.procedencia(prov)
+    hechos: dict[str, Any] = {"buscado": texto, "proveedor": prov, **origen, "candidatos": candidatos[:n]}
+    if not candidatos:
+        hechos["nota"] = "ninguna dirección encontrada"
+        return geo_result([], facts=hechos)
+    hechos["nota"] = ("`lon`/`lat` de un candidato es el punto (EPSG:4326) para las herramientas que reciben un "
+                      "punto; `tipo_coincidencia` y `significado` dicen si es la placa o solo la vía o la ciudad")
+    fc = direcciones.capa_de_puntos(candidatos[:n], origen["fuente"])
+    nombre = str(candidatos[0]["direccion"] or texto)
+    return geo_result([feature_collection(nombre, fc, crs="EPSG:4326")], facts=hechos)
 
 
 def build_app():
