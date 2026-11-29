@@ -736,3 +736,76 @@ async def test_el_servicio_recibe_el_rectangulo_del_buffer_no_el_del_llm():
     # una capa que no existe no se cambia por un rectángulo inventado
     out = await h.ejecutar_tool(hub, cfg, "areas_en_zona", est, working, {"bbox": "Chía"})
     assert out.success is False and len(enviados) == 1
+
+
+def _procedencia_rt1() -> dict:
+    """Una entrada de `procedencia` como la que trae Terrnova (dane_divipola_buscar, 2026-11-28)."""
+    return {
+        "fuente_id": "dane.divipola", "entidad": "DANE", "acto": None,
+        "url": "https://www.datos.gov.co/resource/gdxc-w37w.json",
+        "licencia": {"spdx": "CC-BY-SA-4.0", "url": "https://creativecommons.org/licenses/by-sa/4.0/",
+                     "uso_comercial": "si"},
+        "atribucion": "Fuente: DANE, DIVIPOLA", "servido_desde": "fuente",
+        "consultado_en": "2026-11-29T03:12:58Z", "datos_actualizados_en": "2025-01-24T20:44:32Z",
+        "consulta": {"id": "gdxc-w37w", "select": "cod_mpio, nom_mpio", "max_filas": 50,
+                     "where": "upper(replace(nom_mpio, 'Á', 'A')) like upper('%Chia%')" * 20},
+        "completitud": {"vistos": 4, "total": 4, "truncado": False},
+        "cache": {"acierto": False, "edad_s": 0}, "transformaciones": [], "conector": "datos-abiertos-mcp",
+        "huella": "sha256:" + "c8" * 32,
+        "cita": "Fuente: DANE, DIVIPOLA. Consultado el 2026-11-28 vía Terrnova. Licencia: CC BY-SA 4.0.",
+    }
+
+
+@pytest.mark.asyncio
+async def test_la_procedencia_larga_no_desplaza_los_datos_de_la_observacion(monkeypatch):
+    """Navegador 2026-11-03: la procedencia de Terrnova (~3,6k) llenaba la observación y el dato
+    quedaba fuera del tope. El LLM ve la cita, la licencia y las fechas; la UI, la procedencia entera."""
+    from geo_copilot.platform.mcp import hub as h
+
+    monkeypatch.setattr("geo_copilot.platform.mcp.referencias._max_obs", lambda: 3000)
+    # metadatos ANTES de `datos`, como en rt/1: con la procedencia entera el dato quedaba recortado
+    sobre = {"contrato": "rt/1", "estado": "encontrado", "procedencia": [_procedencia_rt1()] * 2,
+             "datos": {"elementos": [{"municipio_divipola": "25175", "municipio": "CHÍA"}]}}
+
+    class Con:
+        async def call_tool(self, tool, args):
+            return SimpleNamespace(content=[], isError=False, structuredContent=sobre)
+
+    cfg = _config("http://x/mcp").servers[0]
+    hub = McpHub(McpConfig.model_validate({"servers": []}))
+    hub.conexiones = {cfg.id: Con()}
+    est = h.EstadoTool(cfg.id, "q", f"{cfg.id}__q", True, None, "read", "h", {"outputs": []},
+                       esquema={"type": "object", "properties": {}})
+    out = await h.ejecutar_tool(hub, cfg, "q", est, {"session_id": "s"}, {})
+    assert out.success and "RECORTADO" not in out.observation
+    assert "25175" in out.observation                                   # el dato, a la vista
+    assert "Licencia: CC BY-SA 4.0" in out.observation and "CC-BY-SA-4.0" in out.observation
+    assert "2025-01-24T20:44:32Z" in out.observation and "dane.divipola" in out.observation
+    assert "like upper" not in out.observation and "sha256:" not in out.observation  # detalle técnico fuera
+    assert sobre["procedencia"][0]["consulta"]["max_filas"] == 50      # la respuesta original, intacta
+    assert '"servido_desde": "fuente"' in out.observation               # copia o fuente: fecha el dato
+
+    # un servidor sin contrato rt/1: su `procedencia` no tiene esa forma y va tal cual
+    from geo_copilot.platform.mcp.referencias import procedencia_breve
+
+    ajeno = {"procedencia": [{"consulta": "q", "huella": "h"}]}
+    assert procedencia_breve(ajeno) is ajeno
+
+    # con capa (GeoResult anidado): la observación, breve; los hechos de la UI, completos
+    class Store:
+        async def ingest_features(self, sesion, nombre, fc, **_):
+            return SimpleNamespace(model_dump=lambda mode=None: {"id": "ds_cccccccccccccccc", "name": nombre,
+                                                                 "feature_count": 1})
+
+        async def to_geojson(self, *a, **k):
+            return {"type": "FeatureCollection", "features": []}
+
+    monkeypatch.setattr("geo_copilot.platform.workspace.context.store_actual", lambda: Store())
+    sobre["geo_result"] = {"geo_result": "1", "facts": {}, "artifacts": [
+        {"kind": "feature_collection", "name": "MGN", "crs": "EPSG:4326",
+         "data": {"type": "FeatureCollection", "features": []}}]}
+    out = await h.ejecutar_tool(hub, cfg, "q", est, {"session_id": "s"}, {})
+    assert out.success and "RECORTADO" not in out.observation and "25175" in out.observation
+    assert "like upper" not in out.observation and "Licencia: CC BY-SA 4.0" in out.observation
+    assert out.facts["procedencia"][0]["consulta"]["max_filas"] == 50   # «Cómo lo hice» la tiene entera
+    assert out.facts["procedencia"][0]["huella"].startswith("sha256:")

@@ -15,7 +15,12 @@ from geo_copilot.core.logging import get_logger
 from geo_copilot.platform.capabilities import ToolOutcome
 from geo_copilot.platform.mcp.config import ServerConfig
 from geo_copilot.platform.mcp.connection import McpError
-from geo_copilot.platform.mcp.referencias import _MAX_OBS, _limitar, _max_obs  # noqa: F401
+from geo_copilot.platform.mcp.referencias import (  # noqa: F401
+    _MAX_OBS,
+    _limitar,
+    _max_obs,
+    procedencia_breve,
+)
 
 logger = get_logger(__name__)
 
@@ -121,7 +126,7 @@ async def _cargar_artefacto(cfg: ServerConfig, art: dict, nombre: str, store: An
 def _observacion(cfg: ServerConfig, gr: dict, capas: list[dict], tabla: list | None, delta: dict,
                  avisos: list[str], fallidas: list[dict] | None = None) -> str:
     """Lo que el LLM lee del resultado (hechos del servidor + lo que quedó en el mapa), con tope."""
-    obs: dict[str, Any] = {"hechos": gr.get("facts") or {}}
+    obs: dict[str, Any] = {"hechos": procedencia_breve(gr.get("facts") or {})}
     if capas:
         obs["capas"] = [{"id": c["id"], "nombre": c.get("name"), "elementos": c.get("feature_count")} for c in capas]
         # V5 (imagery): «¿cuál de los dos lotes tiene más vegetación?» — el NDVI por lote quedó en la capa,

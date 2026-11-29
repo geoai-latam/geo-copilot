@@ -195,6 +195,37 @@ def _limitar(texto: str) -> str:
             "visto — no afirmes nada sobre él)")
 
 
+#: De cada entrada de `procedencia` (contrato rt/1) lo que el LLM necesita para citar y fechar el
+#: dato: de quién es, la cita, la licencia, cuándo se consultó y si vino completo. La consulta a la
+#: fuente, la caché, la huella o las transformaciones son detalle técnico: quedan en los hechos
+#: estructurados (`ToolOutcome.facts`, si la respuesta trae capa) para la UI, no en la observación.
+#: Acoplado a la forma de rt/1: un campo que el contrato añada a la entrada NO llega al LLM hasta
+#: sumarlo aquí (la `atribucion` va dentro de `cita`; los avisos de calidad, en `avisos` arriba).
+_PROCEDENCIA_PARA_EL_LLM = ("fuente_id", "entidad", "acto", "cita", "licencia", "servido_desde",
+                            "consultado_en", "datos_actualizados_en", "version_dataset", "completitud")
+
+
+def procedencia_breve(hechos: Any) -> Any:
+    """Los hechos con su `procedencia` reducida a lo esencial para el LLM (el resto, igual).
+
+    Navegador 2026-11-03: la procedencia de Terrnova (~3,6k caracteres: la consulta SoQL, la caché,
+    la huella…) entraba entera en la observación, se comía el tope y desplazaba los datos útiles.
+    """
+    if not (isinstance(hechos, dict) and hechos.get("contrato") == "rt/1"
+            and isinstance(hechos.get("procedencia"), list)):
+        return hechos  # otro servidor: su procedencia no tiene esta forma, va tal cual
+    breve = []
+    for p in hechos["procedencia"]:
+        if not isinstance(p, dict):
+            breve.append(p)
+            continue
+        e = {k: p[k] for k in _PROCEDENCIA_PARA_EL_LLM if p.get(k) not in (None, "", [], {})}
+        if isinstance(e.get("licencia"), dict):  # su URL no aporta: el SPDX la identifica
+            e["licencia"] = {k: v for k, v in e["licencia"].items() if k != "url" and v is not None}
+        breve.append(e)
+    return {**hechos, "procedencia": breve}
+
+
 def _id_por_nombre(valor: str, working: dict) -> str:
     """El [id] de la capa del mapa que se llama EXACTAMENTE así (sin distinguir mayúsculas).
 
