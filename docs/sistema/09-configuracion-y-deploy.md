@@ -105,7 +105,7 @@ HITL_CHECKPOINTER=memory                # memory | postgres (solo para hitl_mode
 # === Orquestación / autonomía ===
 REACT_POLICY=hybrid                     # off | hybrid | always (ver 9.3)
 REACT_MODE=false                        # flag legado; true == always (tiene precedencia)
-REACT_MAX_TOOL_CALLS=8                  # circuit-breaker del bucle ReAct
+REACT_MAX_TOOL_CALLS=20                 # circuit-breaker del bucle ReAct
 REACT_MAX_REFLECTIONS=1                 # re-trabajos por auto-verificación composicional (0 = off)
 AUTONOMOUS_MODE=true
 MAX_RETRIES=2                           # reintentos por agente (auto-corrección)

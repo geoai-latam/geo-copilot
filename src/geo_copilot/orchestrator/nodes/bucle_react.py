@@ -435,6 +435,10 @@ class BucleReAct:
         if omitidas:
             observacion += (f" | Pediste varias herramientas a la vez; solo se ejecutó {name}. NO se ejecutaron: "
                             f"{', '.join(omitidas)}. Si aún hacen falta, pídelas en los pasos siguientes.")
+        # El presupuesto del turno es un hecho: sin verlo, el modelo no podía planear una pregunta
+        # compuesta y el tope lo cortaba a mitad de la cadena (auditoría con Terrnova, 2026-11-03).
+        observacion += (f" | Llamadas a herramientas en este turno: {self.breaker.tool_calls} de "
+                        f"{self.breaker.max_tool_calls}.")
         self.messages.append(LLMMessage(
             role="assistant", content=response.content or "",
             tool_calls=[{"id": call_id, "function": call}],
@@ -443,6 +447,38 @@ class BucleReAct:
         self.step += 1
 
     # ------------------------------------------------------------------ el cierre
+    async def responder_al_tope(self) -> None:
+        """Si el turno se agotó sin respuesta, el modelo responde UNA vez más, ya sin herramientas, con
+        lo que ellas reportaron. Antes el tope tiraba lo consultado y el usuario solo leía «Alcancé el
+        límite…». Si el modelo falla aquí, queda el cierre honesto de `cierre`."""
+        if self.final_text is not None or not self.breaker.tripped or self.llm is None:
+            return
+        from geo_copilot.platform.capabilities import _answer_schema
+
+        reason = self.breaker.reason or "límite del bucle alcanzado"
+        self.messages.append(LLMMessage(role="system", content=(
+            f"NOTA INTERNA (el usuario no la ve): se alcanzó el tope de este turno ({reason}); ya no puedes "
+            f"llamar herramientas. Responde ahora con `{ANSWER_TOOL}` usando solo lo que reportaron las "
+            "herramientas de este turno, y di con claridad qué parte de la pregunta quedó sin consultar.")))
+        try:
+            # solo `answer`: algunos proveedores exigen `tools` si la conversación trae tool calls
+            response = await self.llm.chat(self.messages, tools=[_answer_schema()])
+        except Exception as exc:  # noqa: BLE001 — sin respuesta del modelo queda el cierre honesto
+            logger.error(f"[agent_loop] respuesta al tope falló: {exc}")
+            return
+        texto = (response.content or "").strip()
+        for tc in response.tool_calls or []:
+            call = (tc.get("function") or {}) if isinstance(tc, dict) else {}
+            if call.get("name") == ANSWER_TOOL:
+                try:
+                    texto = str((json.loads(call.get("arguments") or "{}") or {}).get("text") or "").strip()
+                except (ValueError, TypeError, AttributeError):
+                    texto = ""
+        if texto:  # la traza guarda el tope y, después, la respuesta con lo consultado
+            self.trace.record_error(self.step, reason)
+            self.final_text = texto
+            self.trace.record_final(self.step, texto)
+
     def cierre(self) -> dict:
         """El update del turno; si el bucle salió por el circuit-breaker sin `answer`, lo dice."""
         if self.final_text is None:

@@ -23,7 +23,7 @@ from dataclasses import dataclass
 class CircuitBreaker:
     """Corta el bucle ReAct al alcanzar el tope de herramientas o tokens."""
 
-    max_tool_calls: int = 12
+    max_tool_calls: int = 20
     max_tokens: int = 0  # 0 = sin límite de tokens
     tool_calls: int = 0
     tokens_used: int = 0
@@ -71,6 +71,6 @@ class CircuitBreaker:
     def from_settings(cls, settings) -> CircuitBreaker:
         """Construye el breaker desde la config (react_max_tool_calls / budget)."""
         return cls(
-            max_tool_calls=getattr(settings, "react_max_tool_calls", 12),
+            max_tool_calls=getattr(settings, "react_max_tool_calls", 20),
             max_tokens=getattr(settings, "react_token_budget", 0) or 0,
         )

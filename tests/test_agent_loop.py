@@ -112,8 +112,42 @@ async def test_circuit_breaker_stops_runaway_loop():
         result = await agent_loop.run(graph, {"query": "loop"})
 
     assert "límite" in result["final_response"].lower()
-    assert graph.llm.call_count == 3        # exactamente max_tool_calls iteraciones
+    # max_tool_calls iteraciones + UNA para responder con lo consultado (aquí insiste en otra tool)
+    assert graph.llm.call_count == 4
+    assert [t["function"]["name"] for t in graph.llm.calls[-1]["tools"]] == ["answer"]
     assert result["decision_trace"][-1]["kind"] == "error"  # cierre por breaker
+
+
+@pytest.mark.asyncio
+async def test_al_tope_responde_con_lo_consultado_y_ve_su_presupuesto():
+    """Tope de llamadas (auditoría con Terrnova, 2026-11-03): una pregunta compuesta que agota el
+    presupuesto ya no tira lo consultado; el modelo, sin herramientas, responde con ello. Y en cada
+    observación ve cuántas llamadas lleva de cuántas, para planear."""
+    graph = _graph([
+        tool_call_response("query_database", {"request": "lotes"}, call_id="c1"),
+        tool_call_response("query_database", {"request": "vías"}, call_id="c2"),
+        tool_call_response("answer", {"text": "Hay 7 lotes; las vías quedaron sin consultar."}, call_id="c3"),
+    ])
+    with patch("geo_copilot.orchestrator.nodes.gis_agent.run",
+               new=AsyncMock(return_value={"raw_data": [{}] * 7})),          patch.object(agent_loop, "get_settings", return_value=_settings(max_calls=2)):
+        result = await agent_loop.run(graph, {"query": "lotes y vías"})
+
+    assert result["final_response"] == "Hay 7 lotes; las vías quedaron sin consultar."
+    assert _kinds(result["decision_trace"])[-2:] == ["error", "final"]  # el tope queda en la traza
+    observaciones = [m.content for m in graph.llm.calls[-1]["messages"] if m.role == "tool"]
+    assert "1 de 2" in observaciones[0] and "2 de 2" in observaciones[1]
+
+
+@pytest.mark.asyncio
+async def test_al_tope_si_el_modelo_falla_queda_el_cierre_honesto():
+    graph = _graph([tool_call_response("query_database", {"request": "x"})])
+    graph.llm.chat = AsyncMock(side_effect=[graph.llm._script[0], RuntimeError("caído")])
+    with patch("geo_copilot.orchestrator.nodes.gis_agent.run",
+               new=AsyncMock(return_value={"raw_data": []})),          patch.object(agent_loop, "get_settings", return_value=_settings(max_calls=1)):
+        result = await agent_loop.run(graph, {"query": "x"})
+
+    assert "límite" in result["final_response"].lower()
+    assert result["decision_trace"][-1]["kind"] == "error"
 
 
 # ---------------------------------------------------------------------------

@@ -196,4 +196,5 @@ async def run(graph: GeoAgentGraph, state: GraphState) -> dict:
     bucle = await BucleReAct.preparar(graph, state)
     while not bucle.breaker.tripped and await bucle.paso():
         pass
+    await bucle.responder_al_tope()
     return bucle.cierre()
