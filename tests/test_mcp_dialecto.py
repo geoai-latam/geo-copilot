@@ -97,7 +97,7 @@ def test_poligono_y_corredor_se_piden_como_referencia_y_conservan_el_texto_del_s
     props = cap.parameters["properties"]
     for arg in ("poligono", "corredor"):
         assert props[arg]["type"] == "string" and "Referencia a una capa" in props[arg]["description"]
-        assert f"Del servicio: {t['inputSchema']['properties'][arg]['description']}" in props[arg]["description"]
+        assert f"Lo que recibe el servicio (el núcleo lo arma desde la capa): {t['inputSchema']['properties'][arg]['description']}" in props[arg]["description"]
     assert "hasta 500 vértices en total y 1° de lado" in props["poligono"]["description"]
     assert "Va con `ancho_m`" in props["corredor"]["description"]
     assert props["ancho_m"] == t["inputSchema"]["properties"]["ancho_m"]  # un number, intacto
@@ -129,3 +129,20 @@ async def test_el_nucleo_pone_el_poligono_dibujado_y_la_linea(tools):
     assert problema is None and json.loads(json.dumps(args["poligono"])) == {"type": "Polygon", "coordinates": [anillo]}
     args, problema = await _resolver_geo(est, working, {"corredor": "via", "ancho_m": 1000})
     assert problema is None and args["corredor"]["type"] == "LineString" and args["ancho_m"] == 1000
+
+
+@pytest.mark.asyncio
+async def test_la_evaluacion_del_hub_traduce_el_meta_geo(tools):
+    """La ruta real del hub (`McpHub._evaluar`), no un EstadoTool armado a mano: si se vuelve a
+    `meta_geo(tool) or geo_inferido(...)`, el `_meta.geo` de Terrnova deja otra vez 0 argumentos geo."""
+    from geo_copilot.platform.mcp.config import McpConfig
+
+    t = _tool(tools, "pnn_areas_protegidas_en_poligono")
+    cfg = McpConfig.model_validate({"servers": [{"id": "tn_ambiente", "url": "https://x.invalid/mcp",
+                                                 "conformance": "G2", "trust": "trusted",
+                                                 "description": "Ambiente (prueba).", "tools": {"allow": ["*"]}}]}).servers[0]
+    tool = SimpleNamespace(name=t["name"], description=t.get("description"), inputSchema=t["inputSchema"],
+                           meta=t.get("_meta"), annotations=None)
+    est = await McpHub(McpConfig.model_validate({"servers": []}))._evaluar(cfg, tool)
+    assert set(est.geo["inputs"]) == {"poligono", "corredor"}
+    assert est.geo["outputs"] == ["feature_collection"]

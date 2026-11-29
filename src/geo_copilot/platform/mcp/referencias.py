@@ -187,7 +187,7 @@ def _una_geometria(fc: dict, tipos: list[str]) -> tuple[dict | None, str | None]
 def _esquema_con_referencias(esquema: dict, geo_in: dict) -> dict:
     """El esquema que ve el LLM: los argumentos geo se piden como referencia (V5 F3: con `aoi: object` el
     LLM inventaba la geometría; la pone `_resolver_geo`). Lo que el servidor dice de ellos (topes, «va con
-    `ancho_m`») va detrás, «Del servicio: …»: reemplazarlo le ocultaba al LLM los topes y el ancho TOTAL."""
+    `ancho_m`») va detrás, como lo que recibe el servicio: reemplazarlo le ocultaba al LLM los topes y el ancho TOTAL."""
     if not geo_in:
         return esquema
     props = dict(esquema.get("properties") or {})
@@ -195,7 +195,7 @@ def _esquema_con_referencias(esquema: dict, geo_in: dict) -> dict:
         if nombre in props and _admite_geometria(props[nombre]):
             servidor = str(props[nombre].get("description") or "").strip()
             props[nombre] = {**_REFERENCIA_GEO, "description": _REFERENCIA_GEO["description"]
-                             + (f" Del servicio: {servidor}" if servidor else "")}
+                             + (f" Lo que recibe el servicio (el núcleo lo arma desde la capa): {servidor}" if servidor else "")}
             if solo_rectangulo(spec):
                 props[nombre]["description"] += _SOLO_RECTANGULO
     return {**esquema, "properties": props}
