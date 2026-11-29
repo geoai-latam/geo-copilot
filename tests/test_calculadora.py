@@ -46,3 +46,37 @@ async def test_la_herramienta_devuelve_el_resultado_y_su_forma_colombiana():
     assert out.success and json.loads(out.observation)["resultado_en_formato_colombiano"] == "1.546,587"
     mala = await cap.executor(None, {}, {"expresion": "import os"})
     assert not mala.success and "No se pudo calcular" in mala.observation
+
+
+@pytest.mark.asyncio
+async def test_un_visor_tambien_puede_hacer_la_cuenta():
+    """Con riesgo `compute` (el de buffer o el sandbox) a un visor se le negaba `calcular` y el modelo,
+    sin la herramienta, sumaba de memoria. Es aritmética sobre cifras ya leídas: la ejecuta cualquier rol."""
+    from geo_copilot.orchestrator.capabilities_core import ensure_core
+    from geo_copilot.platform.capabilities import ejecutar, registry
+    from geo_copilot.platform.identidad.principal import (
+        Principal,
+        fijar_principal,
+        restaurar_principal,
+    )
+
+    ensure_core()
+    cap = registry().get("calcular")
+    assert cap is not None
+    visor = Principal(sub="beto", org_id="acme", roles=frozenset({"viewer"}), nombre="Beto")
+    t = fijar_principal(visor)
+    try:
+        out = await ejecutar(cap, None, {"session_id": "s1"}, {"expresion": "984.143 + 562.444 + 1413.931"})
+    finally:
+        restaurar_principal(t)
+    assert out.success, out.observation
+    assert json.loads(out.observation)["resultado_en_formato_colombiano"] == "2.960,518"
+
+
+def test_la_respuesta_final_sabe_que_las_cifras_derivadas_salen_de_calcular():
+    """El modelo escribe las cifras en `answer`: ahí va el hecho de que una suma o un porcentaje que
+    ninguna herramienta devolvió se saca con `calcular` (antes solo al final de una regla de formato)."""
+    from geo_copilot.platform.capabilities import _answer_schema
+
+    texto = _answer_schema()["function"]["parameters"]["properties"]["text"]["description"]
+    assert "`calcular`" in texto

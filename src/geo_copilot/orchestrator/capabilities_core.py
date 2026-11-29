@@ -262,8 +262,11 @@ CORE: tuple[Capability, ...] = (
                           "separador de miles: «984.143 + 562.444 + 1413.931», «round(31 / 74 * 100, 1)»."},
         }, ["expresion"]),
         executor=_calcular,
-        blurb="hacer una cuenta exacta con números que ya tienes (sumas, porcentajes, promedios).",
-        risk="compute",
+        blurb="hacer una cuenta exacta con números que ya tienes (sumas, totales, porcentajes, promedios).",
+        # Riesgo `read`, no `compute`: es aritmética sobre cifras que ya están en la conversación, sin
+        # datos, costo ni efectos. Con `compute` (el de buffer o el sandbox) a un visor se le denegaba
+        # —«están denegadas todas las herramientas de ese riesgo»— y el modelo sumaba de memoria.
+        risk="read",
         step=("agent_loop", "Haciendo la cuenta"),
     ),
     Capability(

@@ -39,7 +39,10 @@ _ANSWER_SCHEMA: dict[str, Any] = {
                 "text": {"type": "string", "description": (
                     "Respuesta final para el usuario, con los ENLACES AL MAPA de lo que nombres: "
                     "una capa → [[layer:<capa>|texto]]; un elemento concreto (un lote por su "
-                    "código…) → [[layer:<capa>?<campo>=<valor>|texto]] o [[layer:<capa>#<id>|texto]]."
+                    "código…) → [[layer:<capa>?<campo>=<valor>|texto]] o [[layer:<capa>#<id>|texto]]. "
+                    "Una cifra que ninguna herramienta devolvió tal cual (una suma, un total, una diferencia, "
+                    "un porcentaje o un promedio de las que sí devolvieron) sale de `calcular`, no de una "
+                    "cuenta de memoria."
                 )},
             },
             "required": ["text"],
