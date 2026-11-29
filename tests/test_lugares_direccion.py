@@ -114,6 +114,16 @@ def test_ninguna_coincidencia_y_error_del_servicio(geocodificador):
     assert "HTTP 503" in srv.lugares_direccion("Calle 3 # 3-3, Bogotá")["error"]
 
 
+def test_un_error_dentro_de_un_200_no_queda_en_cache(geocodificador):
+    """Esri responde HTTP 200 con {"error": ...} (p. ej. 498 token vencido): reintentar debe volver a pedir."""
+    pedidos, respuesta = geocodificador
+    respuesta["json"] = {"error": {"code": 498, "message": "Invalid Token", "details": []}}
+    assert "498" in srv.lugares_direccion("Calle 35 # 6-29, Bogotá")["error"]
+    respuesta["json"] = CALLE_35
+    (c,) = srv.lugares_direccion("Calle 35 # 6-29, Bogotá")["facts"]["candidatos"]
+    assert c["tipo_coincidencia"] == "PointAddress" and len(pedidos) == 2
+
+
 def test_entradas_invalidas(geocodificador, monkeypatch):
     assert "error" in srv.lugares_direccion("   ")
     assert "error" in srv.lugares_direccion("x" * 201)

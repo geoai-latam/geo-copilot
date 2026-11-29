@@ -109,6 +109,8 @@ def _pedir(ruta: str, params: dict[str, Any], *, base: str | None = None) -> Any
     if r.status_code != 200:
         raise ErrorLugares(f"el geocodificador respondió HTTP {r.status_code}")
     datos = r.json()
+    if isinstance(datos, dict) and "error" in datos:
+        return datos  # un error dentro de un 200 (Esri: token vencido, servicio ocupado) no se guarda en caché
     _cache[clave] = datos
     if len(_cache) > _CACHE_MAX:
         _cache.popitem(last=False)
