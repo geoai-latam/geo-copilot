@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from geo_copilot.core.agent_audit import DecisionTrace
-from geo_copilot.core.llm_client import LLMMessage
+from geo_copilot.core.llm_client import LLMMessage, segundos_del_turno
 from geo_copilot.core.logging import get_logger
 from geo_copilot.orchestrator import traza
 from geo_copilot.orchestrator.circuit_breaker import CircuitBreaker
@@ -191,6 +191,7 @@ class BucleReAct:
     fallidas: dict[str, int] = field(default_factory=dict)    # llamada exacta que falló → paso
     fuentes_degradadas: dict[str, str] = field(default_factory=dict)  # tool → codigo (fuente_lenta/no_disponible)
     reflections: int = 0                                      # F5: re-trabajos por validación composicional
+    motivo_tope: str | None = None                            # el reloj del turno lo cortó (tope_turno)
 
     @classmethod
     async def preparar(cls, graph: GeoAgentGraph, state: GraphState) -> BucleReAct:
@@ -437,8 +438,10 @@ class BucleReAct:
                             f"{', '.join(omitidas)}. Si aún hacen falta, pídelas en los pasos siguientes.")
         # El presupuesto del turno es un hecho: sin verlo, el modelo no podía planear una pregunta
         # compuesta y el tope lo cortaba a mitad de la cadena (auditoría con Terrnova, 2026-11-03).
+        restante = segundos_del_turno()
         observacion += (f" | Llamadas a herramientas en este turno: {self.breaker.tool_calls} de "
-                        f"{self.breaker.max_tool_calls}.")
+                        f"{self.breaker.max_tool_calls}"
+                        + (f"; quedan ~{max(0, int(restante))} s del turno." if restante is not None else "."))
         self.messages.append(LLMMessage(
             role="assistant", content=response.content or "",
             tool_calls=[{"id": call_id, "function": call}],
@@ -447,50 +450,24 @@ class BucleReAct:
         self.step += 1
 
     # ------------------------------------------------------------------ el cierre
-    async def responder_al_tope(self) -> None:
-        """Si el turno se agotó sin respuesta, el modelo responde UNA vez más, ya sin herramientas, con
-        lo que ellas reportaron. Antes el tope tiraba lo consultado y el usuario solo leía «Alcancé el
-        límite…». Si el modelo falla aquí, queda el cierre honesto de `cierre`."""
-        if self.final_text is not None or not self.breaker.tripped or self.llm is None:
-            return
-        from geo_copilot.platform.capabilities import _answer_schema
-
-        reason = self.breaker.reason or "límite del bucle alcanzado"
-        self.messages.append(LLMMessage(role="system", content=(
-            f"NOTA INTERNA (el usuario no la ve): se alcanzó el tope de este turno ({reason}); ya no puedes "
-            f"llamar herramientas. Responde ahora con `{ANSWER_TOOL}` usando solo lo que reportaron las "
-            "herramientas de este turno, y di con claridad qué parte de la pregunta quedó sin consultar.")))
-        try:
-            # solo `answer`: algunos proveedores exigen `tools` si la conversación trae tool calls
-            response = await self.llm.chat(self.messages, tools=[_answer_schema()])
-        except Exception as exc:  # noqa: BLE001 — sin respuesta del modelo queda el cierre honesto
-            logger.error(f"[agent_loop] respuesta al tope falló: {exc}")
-            return
-        texto = (response.content or "").strip()
-        for tc in response.tool_calls or []:
-            call = (tc.get("function") or {}) if isinstance(tc, dict) else {}
-            if call.get("name") == ANSWER_TOOL:
-                try:
-                    texto = str((json.loads(call.get("arguments") or "{}") or {}).get("text") or "").strip()
-                except (ValueError, TypeError, AttributeError):
-                    texto = ""
-        if texto:  # la traza guarda el tope y, después, la respuesta con lo consultado
-            self.trace.record_error(self.step, reason)
-            self.final_text = texto
-            self.trace.record_final(self.step, texto)
+    def motivo_del_tope(self) -> str | None:
+        """Por qué se cortó el turno (circuit-breaker o reloj del turno), o None si no se cortó."""
+        return self.breaker.reason or self.motivo_tope
 
     def cierre(self) -> dict:
         """El update del turno; si el bucle salió por el circuit-breaker sin `answer`, lo dice."""
+        motivo = self.motivo_del_tope()
         if self.final_text is None:
-            reason = self.breaker.reason or "límite del bucle alcanzado"
+            reason = motivo or "límite del bucle alcanzado"
             logger.warning(f"[agent_loop] circuit-breaker: {reason}")
             self.trace.record_error(self.step, reason)
             self.final_text = (
                 f"Alcancé el límite del razonamiento ({reason}) tras {self.step} paso(s) "
                 f"sin completar la solicitud. Intenta acotarla o divídela."
             )
-        # F6: registrar el turno (cost-aware). Éxito = no terminó en error.
-        turn_ok = not (self.trace.decisions and self.trace.decisions[-1].kind == "error")
+        # F6: registrar el turno (cost-aware). Éxito = no terminó en error ni lo cortó un tope (aunque
+        # el modelo respondiera con lo consultado: la métrica de fiabilidad debe ver cuándo se corta).
+        turn_ok = motivo is None and not (self.trace.decisions and self.trace.decisions[-1].kind == "error")
         if self.metrics is not None:
             self.metrics.record_turn(success=turn_ok, tokens=self.breaker.tokens_used,
                                      n_tools=len(self.tools_used), reflections=self.reflections)

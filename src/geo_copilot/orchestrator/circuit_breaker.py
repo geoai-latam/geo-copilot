@@ -64,6 +64,11 @@ class CircuitBreaker:
             )
         return None
 
+    @property
+    def tokens_agotados(self) -> bool:
+        """¿Saltó por el presupuesto de tokens declarado? (no se gasta otra llamada al LLM)."""
+        return bool(self.max_tokens and self.tokens_used >= self.max_tokens)
+
     def remaining_calls(self) -> int:
         return max(0, self.max_tool_calls - self.tool_calls)
 

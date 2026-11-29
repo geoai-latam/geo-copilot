@@ -191,10 +191,9 @@ async def run(graph: GeoAgentGraph, state: GraphState) -> dict:
     datos producidas. Idempotente respecto al estado de entrada (trabaja sobre
     una copia). El turno y sus pasos están en ``bucle_react.BucleReAct`` (F4).
     """
+    from geo_copilot.orchestrator.nodes import tope_turno
     from geo_copilot.orchestrator.nodes.bucle_react import BucleReAct
 
     bucle = await BucleReAct.preparar(graph, state)
-    while not bucle.breaker.tripped and await bucle.paso():
-        pass
-    await bucle.responder_al_tope()
+    await tope_turno.correr(bucle)  # pasos hasta `answer` o un tope; al tope, responde con lo consultado
     return bucle.cierre()
