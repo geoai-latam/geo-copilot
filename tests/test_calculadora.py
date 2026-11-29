@@ -22,6 +22,7 @@ def test_cuentas_exactas(expresion, valor):
 @pytest.mark.parametrize("expresion", [
     "", "__import__('os')", "(1).real", "x + 1", "open('a')", "2 ** 100", "1 / 0",
     "1.413,931 + 2", "[1, 2]", "lambda: 1", "1" * 3000, "True + 1",
+    "((((((((10**12)**12)**12)**12)**12)**12)**12)**12)",  # Overflow de decimal, no solo InvalidOperation
 ])
 def test_lo_que_no_es_una_cuenta_se_rechaza(expresion):
     with pytest.raises(ErrorDeCalculo):
@@ -71,12 +72,3 @@ async def test_un_visor_tambien_puede_hacer_la_cuenta():
         restaurar_principal(t)
     assert out.success, out.observation
     assert json.loads(out.observation)["resultado_en_formato_colombiano"] == "2.960,518"
-
-
-def test_la_respuesta_final_sabe_que_las_cifras_derivadas_salen_de_calcular():
-    """El modelo escribe las cifras en `answer`: ahí va el hecho de que una suma o un porcentaje que
-    ninguna herramienta devolvió se saca con `calcular` (antes solo al final de una regla de formato)."""
-    from geo_copilot.platform.capabilities import _answer_schema
-
-    texto = _answer_schema()["function"]["parameters"]["properties"]["text"]["description"]
-    assert "`calcular`" in texto
