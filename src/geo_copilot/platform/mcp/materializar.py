@@ -28,11 +28,11 @@ logger = get_logger(__name__)
 
 _SALIDAS_DE_CAPA = {"feature_collection", "feature_ref", "table"}
 
-#: Hechos para el LLM sobre las capas vectoriales del resultado (como `capa_raster.estado`). Solo se
-#: dibuja una capa vectorial: la primera del resultado (`_delta_de_capas` la deja como
-#: `result_layer_ref`), y solo mientras siga siendo el resultado vectorial actual del turno.
-_ESTADO_CAPA = ("añadida al mapa del usuario en este paso: es el resultado vectorial actual del turno (si "
-                "una herramienta posterior de este turno deja otro resultado, este deja de verse en el mapa)")
+#: Hechos para el LLM sobre las capas vectoriales del resultado (como `capa_raster.estado`). De cada
+#: resultado se dibuja su primera capa (`_delta_de_capas` la deja como `result_layer_ref`); la de un
+#: paso posterior del turno no la quita del mapa (bucle_react.apartar_capa_previa): pasa a ser la activa.
+_ESTADO_CAPA = ("añadida al mapa del usuario en este paso; queda como la capa activa hasta que otro paso "
+                "de este turno añada otra (las capas añadidas antes en el turno siguen en el mapa)")
 _ESTADO_CAPA_NO_DIBUJADA = ("guardada en el workspace de la sesión, pero NO dibujada en el mapa: de este "
                             "resultado solo se dibuja su primera capa")
 

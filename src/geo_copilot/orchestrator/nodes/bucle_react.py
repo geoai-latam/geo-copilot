@@ -34,6 +34,24 @@ if TYPE_CHECKING:
 logger = get_logger("geo_copilot.orchestrator.nodes.agent_loop")
 
 
+def apartar_capa_previa(working: dict, delta: dict) -> None:
+    """La capa vectorial que el turno ya añadió al mapa se guarda antes de que otro paso ocupe su sitio.
+
+    `result_layer_ref` es UN slot: en un turno con cinco capas (límite, páramos, áreas protegidas,
+    títulos mineros, ficha) cada paso pisaba la anterior y al usuario solo le llegaba la última,
+    aunque al LLM se le dijo de todas «añadida al mapa» (navegador con Terrnova, 2026-11-29). Como
+    los rasters (`imagery_previas`), las anteriores se entregan en orden; la del slot sigue siendo
+    la activa. Su estilo va con ella solo si era el del resultado (no un re-estilo de otra capa).
+    """
+    previa = working.get("result_layer_ref") or {}
+    if "result_layer_ref" not in delta or not previa.get("id"):
+        return
+    if (delta.get("result_layer_ref") or {}).get("id") == previa["id"]:
+        return
+    estilo = None if working.get("target_layer_id") else working.get("symbology")
+    working["capas_previas"] = [*(working.get("capas_previas") or []), {"layer_ref": previa, "symbology": estilo}]
+
+
 def _al():
     """`agent_loop` importa este módulo; sus funciones (y lo que las pruebas sustituyen ahí) se
     resuelven al usarlas."""
@@ -383,6 +401,7 @@ class BucleReAct:
         # antes el segundo pisaba al primero.
         if outcome.delta.get("external_imagery") and working.get("external_imagery"):
             working["imagery_previas"] = [*(working.get("imagery_previas") or []), working["external_imagery"]]
+        apartar_capa_previa(working, outcome.delta)
         working.update(outcome.delta)
         # FH.10: con 2+ rasters CON FECHA en el turno, el hecho de que existen y cómo se ven lado a
         # lado (V5: una pista en CADA raster llevó a comparar un mapa de cambio con unos edificios)

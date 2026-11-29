@@ -118,6 +118,8 @@ _OUTPUT_KEYS = (
     "geojson", "raw_data", "sql", "symbology", "layer_name",
     "external_geojson", "has_external_data", "empty_result_verdict",
     "data", "visualization", "analiticos", "map_commands", "python_code", "external_imagery", "imagery_previas",
+    # las capas vectoriales que el turno añadió antes de la activa (bucle_react.apartar_capa_previa)
+    "capas_previas",
     # FRT-04: la capa objetivo que la tool eligió por nombre, para que el cliente
     # re-estile ESA capa (el bucle ReAct no pasa por el router node que lo setea).
     "target_layer_id",
