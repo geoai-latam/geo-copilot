@@ -510,14 +510,23 @@ cp .env.example .env
 # (el compose las declara con ${VAR:?} y sin ellas no arranca — es lo que
 # impide que un despliegue quede corriendo con una contraseña publicada aquí):
 #   POSTGRES_PASSWORD, GEO_APP_PASSWORD, REDIS_PASSWORD
-#   IMAGERY_MCP_APP_KEY e IMAGERY_MCP_KEYS  (genera con: openssl rand -hex 24)
+#   y un par *_MCP_APP_KEY / *_MCP_KEYS por cada servidor MCP que el compose exige:
+#   IMAGERY, ARCGIS, LUGARES, OGC, DATOS, RUTAS, DANE y AMENAZAS
+#   (genera cada clave con: openssl rand -hex 24; cada *_MCP_KEYS es un JSON cuyo
+#   "key" es la misma clave que su *_MCP_APP_KEY; la plantilla está en .env.example)
 # Los servidores MCP (URL, auth, tools) se declaran en config/mcp_servers.yaml.
 ```
 
-> **Esto se corre en local.** No hay autenticación delante del BFF ni TLS: nginx inyecta la
-> API key en todo `/api/`, y lo único que hoy contiene eso es que los puertos están atados a
-> `127.0.0.1`. Un `ssh -L` entrega la API entera. Antes de exponerlo a una red que no controlas
-> hace falta poner autenticación delante y terminar TLS. Ver [`SECURITY.md`](SECURITY.md).
+> **Esto se corre en local.** nginx ya no inyecta ninguna clave: cada petición lleva el token
+> OIDC del usuario y el WebSocket un ticket de un solo uso (`docker/nginx.frontend.conf`).
+> El frontend termina TLS con un certificado que el arranque genera para desarrollo:
+> `http://localhost:3000` redirige a `https://localhost:3443`. Con la configuración de
+> ejemplo (`ENVIRONMENT=development`, sin `API_KEY` ni `OIDC_ISSUER`) la API va sin
+> autenticación, y lo que la contiene es que los puertos están atados a `127.0.0.1`. Para
+> probar el inicio de sesión en local está el perfil `auth`
+> (`docker compose --profile auth up -d keycloak`); antes de exponerlo a una red que no
+> controlas hace falta un proveedor de identidad y un certificado de verdad. Ver
+> [`SECURITY.md`](SECURITY.md).
 
 > El compose **sobrescribe** `DATABASE_URL` y `REDIS_URL` para apuntar a los servicios internos
 > (`postgis:5432`, `redis:6379`). La app habla con `imagery-mcp` a través del MCP Hub (servidor
@@ -531,7 +540,7 @@ cp .env.example .env
 |---|---|
 | **Tengo un dump de mi BD** | Ponlo en `docker/init-db/`; PostGIS lo ejecuta en el primer arranque (ver [`docker/init-db/README.md`](docker/init-db/README.md)). |
 | **Tengo PostGIS local con datos** | Quita el servicio `postgis` del compose y apunta `DATABASE_URL` a tu host. |
-| **Quiero empezar vacío** | No hagas nada — PostGIS arranca limpio. |
+| **Quiero probar con datos de ejemplo** | No hagas nada: PostGIS arranca con una base de prueba (25 construcciones y 8 lotes sintéticos en Bogotá y Mosquera, `docker/init-db/02_seed_demo.sql`), que se aparta sola si cargas tu dump. |
 
 **3. Levantar el stack**
 
@@ -550,7 +559,7 @@ Servicios expuestos (todos atados a **loopback** — ver R0.3 de la auditoría):
 
 | Servicio | URL | Descripción |
 |---|---|---|
-| Frontend | http://localhost:3000 | UI completa (nginx BFF con proxy a la API) |
+| Frontend | https://localhost:3443 | UI completa (nginx BFF con proxy a la API); `http://localhost:3000` redirige aquí |
 | API | http://localhost:8000 | FastAPI directo (Swagger en `/docs`) |
 | Health | http://localhost:8000/health | 200 si todo OK, 503 si falta BD/LLM |
 | PostGIS | localhost:**5433** | `geo_user` / la de tu `POSTGRES_PASSWORD` / `geo_copilot` |
