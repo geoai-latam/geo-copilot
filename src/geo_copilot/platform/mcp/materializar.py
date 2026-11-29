@@ -25,6 +25,7 @@ from geo_copilot.platform.mcp.capa_rt1 import (
 )
 from geo_copilot.platform.mcp.config import ServerConfig
 from geo_copilot.platform.mcp.connection import McpError
+from geo_copilot.platform.mcp.fuera_de_zona import Zona, fuera_de_la_zona
 from geo_copilot.platform.mcp.referencias import (  # noqa: F401
     _MAX_OBS,
     _limitar,
@@ -146,7 +147,7 @@ async def _cargar_artefacto(cfg: ServerConfig, art: dict, nombre: str, store: An
 
 
 def _observacion(cfg: ServerConfig, gr: dict, capas: list[dict], tabla: list | None, delta: dict,
-                 avisos: list[str], fallidas: list[dict] | None = None) -> str:
+                 avisos: list[str], fallidas: list[dict] | None = None, se_sale: str | None = None) -> str:
     """Lo que el LLM lee del resultado (lo que quedó en el mapa + hechos del servidor), con tope.
 
     Lo que quedó en el mapa va PRIMERO: el tope corta por el final, y con el sobre `rt/1` de Terranova
@@ -157,7 +158,8 @@ def _observacion(cfg: ServerConfig, gr: dict, capas: list[dict], tabla: list | N
     obs: dict[str, Any] = {}
     if capas:
         obs["capas"] = [{"id": c["id"], "nombre": c.get("name"), "elementos": c.get("feature_count"),
-                         "estado": _ESTADO_CAPA if i == 0 else _ESTADO_CAPA_NO_DIBUJADA}
+                         "estado": _ESTADO_CAPA if i == 0 else _ESTADO_CAPA_NO_DIBUJADA,
+                         **({"fuera_de_la_zona": se_sale} if se_sale and i == 0 else {})}
                         for i, c in enumerate(capas)]
     if "external_imagery" in delta:
         # FH.10: la capa raster que queda en el mapa, por su nombre (con él se compara o se
@@ -265,7 +267,7 @@ def _delta_de_capas(capas: list[dict], capa_fc: dict | None, gr: dict, tabla: li
 
 
 async def _materializar(cfg: ServerConfig, tool: str, gr: dict, working: dict, args: dict, *,
-                        titulo: str | None = None) -> ToolOutcome:
+                        titulo: str | None = None, zonas: list[Zona] | None = None) -> ToolOutcome:
     """Artefactos GeoResult → workspace/mapa; facts → observación."""
     from geo_copilot.platform.contracts import Provenance
     from geo_copilot.platform.workspace.context import store_actual
@@ -289,13 +291,17 @@ async def _materializar(cfg: ServerConfig, tool: str, gr: dict, working: dict, a
                                   fuera)
         gr = {**gr, "facts": hechos}
     capa_fc: dict | None = None
+    se_sale: str | None = None
     if capas and (capas[0].get("feature_count") or 0) <= 5000 and store is not None:
         capa_fc = await store.to_geojson(sesion, capas[0]["id"], limit=5000)
+        # 2026-11-29: el hecho de que la capa se sale de la zona que el núcleo envió (Terrnova devuelve
+        # las unidades ENTERAS que tocan el polígono); va en la capa, que es lo primero que leen LLM y juez
+        se_sale = await fuera_de_la_zona(capa_fc, zonas, str(capas[0]["id"]))
     _delta_de_capas(capas, capa_fc, gr, tabla, delta)
     # Sin ninguna capa ni tabla y con artefactos que fallaron, el paso FALLÓ aunque haya hechos: el
     # usuario no ve nada en el mapa (MCP: los fallos de ejecución van como error, con su causa).
     fallo = bool(fallidas) and not capas and tabla is None
-    return ToolOutcome(_observacion(cfg, gr, capas, tabla, delta, avisos, fallidas),
+    return ToolOutcome(_observacion(cfg, gr, capas, tabla, delta, avisos, fallidas, se_sale),
                        success=bool(capas or tabla is not None or delta or gr.get("facts")) and not fallo,
                        delta=delta, facts=hechos)
 
