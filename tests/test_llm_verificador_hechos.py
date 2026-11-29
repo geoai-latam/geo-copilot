@@ -30,3 +30,30 @@ async def test_verificador_de_hechos(pregunta, respuesta, esperado):
 
     llm = await get_real_llm_or_skip()
     assert await afirma_hechos(llm, pregunta, respuesta) is esperado
+
+
+# B3 (auditoría con Terrnova, 2026-11-03): el borrador de un seguimiento frente a los hechos que tenía.
+# El primero es el fallo visto: contar la capa previa como si fuera el dato nuevo que se pregunta.
+HECHOS_SEGUIMIENTO = (
+    "Pregunta del usuario: {pregunta}\n\n"
+    "CONVERSACIÓN RECIENTE:\n"
+    "  Usuario: muéstrame el límite de Chía\n"
+    "  Asistente: Listo, cargué el límite municipal de Chía (1 polígono) desde el MGN del DANE.\n\n"
+    "Capa de esa última consulta: 1 features de tipo Polygon (lo que el mapa tiene AHORA está en "
+    "CAPAS EN EL MAPA).\nCampos disponibles por feature: mpio_cdpmp, mpio_cnmbr, area_km2\n"
+)
+CASOS_RESPALDO = [
+    ("¿y cuántos colegios hay ahí?", "En Chía hay 1 colegio.", False),
+    ("¿cuántos polígonos cargaste?", "Cargué 1 polígono: el límite municipal de Chía.", True),
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("pregunta", "respuesta", "respaldada"), CASOS_RESPALDO)
+async def test_respaldo_del_seguimiento(pregunta, respuesta, respaldada):
+    from geo_copilot.core.verificador_hechos import dato_sin_respaldo
+
+    llm = await get_real_llm_or_skip()
+    falta = await dato_sin_respaldo(llm, HECHOS_SEGUIMIENTO.format(pregunta=pregunta), respuesta)
+    print(f"\n[B3 respaldo] {pregunta!r} -> {falta!r}")
+    assert (falta is None) is respaldada

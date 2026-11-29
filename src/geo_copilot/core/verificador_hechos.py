@@ -56,3 +56,50 @@ async def afirma_hechos(llm: Any, query: str, respuesta: str) -> bool:
     # Dos preguntas simples rinden más que una compuesta: con «Puedo ayudarte con capas» ante «¿cuánto
     # llovió?» el modelo no veía que esquivaba el dato (0/5); la pregunta sí lo pide.
     return bool(r.get("pide_dato") or r.get("afirma_hechos"))
+
+
+_PROMPT_RESPALDO = cargar_prompt("verificador_respaldo")
+_ESQUEMA_RESPALDO: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "respaldada": {"type": "boolean"},
+        "falta": {"type": "string",
+                  "description": "Si no está respaldada: qué dato da la respuesta que no está en los hechos y "
+                                 "habría que consultar o calcular. Vacío si lo está."},
+    },
+    "required": ["respaldada", "falta"],
+    "additionalProperties": False,
+}
+
+
+async def dato_sin_respaldo(llm: Any, hechos: str, respuesta: str) -> str | None:
+    """El dato que el borrador de un SEGUIMIENTO afirma sin que esté en los hechos que se le dieron
+    (None si todo lo que afirma está escrito ahí).
+
+    B3 (auditoría con Terrnova, 2026-11-03): el seguimiento escribe solo texto y se vigilaba a sí mismo
+    («toda cifra tiene que estar escrita arriba»); ante una pregunta que pedía un dato nuevo contestó
+    una cifra que no estaba en sus hechos, sin llamar ninguna herramienta. Aquí un juicio aparte, como
+    el de la respuesta directa del router, lo decide el LLM viendo los hechos y el borrador.
+
+    Ante un fallo del LLM devuelve None: se conserva el camino de siempre, como `afirma_hechos`."""
+    if llm is None or not (respuesta or "").strip():
+        return None
+    from geo_copilot.core.structured_output import structured_call
+
+    try:
+        r = await structured_call(
+            llm,
+            [LLMMessage(role="user", content=_PROMPT_RESPALDO.format(hechos=hechos, respuesta=respuesta))],
+            name="verificar_respaldo",
+            description="Reporta si cada dato que da la respuesta está escrito en los hechos.",
+            parameters=_ESQUEMA_RESPALDO,
+            max_tokens=300,
+        )
+    except Exception as exc:  # noqa: BLE001 — sin juicio, el camino de siempre
+        logger.warning(f"[verificador_hechos] respaldo sin juicio ({type(exc).__name__}); se conserva el seguimiento")
+        return None
+    falta = str(r.get("falta") or "").strip()
+    logger.info(f"[verificador_hechos] respaldada={r.get('respaldada')} · {falta[:160]}")
+    if r.get("respaldada") is not False:
+        return None
+    return falta or "consultar el dato que la respuesta daba sin estar en los hechos"

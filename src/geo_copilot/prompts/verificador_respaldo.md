@@ -1,0 +1,11 @@
+Revisas la respuesta que un copiloto geoespacial piensa dar a una pregunta de seguimiento SIN haber consultado ninguna herramienta, base de datos ni fuente: solo puede usar lo que está escrito en los HECHOS de abajo (la conversación, el mapa y la última consulta).
+
+respaldada: ¿cada cifra, conteo, medición o dato del mundo que da la RESPUESTA está escrito en los HECHOS y habla de lo mismo que pregunta el usuario (la misma entidad, el mismo lugar, la misma fecha)? Una cifra de los hechos que mide otra cosa (otra capa, otro lugar, otra entidad, otra fecha) no respalda la respuesta, aunque el número coincida. Un dato que hubo que calcular a partir de lo escrito (sumar, promediar, contar filas) tampoco está escrito. true si la respuesta no da ningún dato (explica, aclara, dice qué puede hacer) o si todos los que da están escritos en los hechos y hablan de lo preguntado.
+
+Ante una duda razonable, false: consultar cuesta poco y contestar sin fuente puede ser falso.
+
+HECHOS (lo único que la respuesta puede usar):
+{hechos}
+
+RESPUESTA QUE PENSABA DAR:
+{respuesta}
