@@ -84,17 +84,39 @@ def _tipos_de_geometria(prop: Any) -> list[str] | None:
     return tipos or list(_TIPOS_GEOJSON)
 
 
+def _variante_arreglo(prop: Any) -> dict | None:
+    """El esquema de arreglo de un argumento, también si es opcional (`type: [array, null]` o
+    `anyOf: [{array}, {null}]`, la forma usual de Pydantic/FastMCP); None si no es un arreglo."""
+    if not isinstance(prop, dict):
+        return None
+    tipo = prop.get("type")
+    if tipo == "array" or (isinstance(tipo, list) and "array" in tipo and set(tipo) <= {"array", "null"}):
+        return prop
+    variantes = [p for p in prop.get("anyOf") or [] if isinstance(p, dict)]
+    arreglos = [p for p in variantes if p.get("type") == "array"]
+    if len(arreglos) == 1 and all(p.get("type") in ("array", "null") for p in variantes):
+        return arreglos[0]
+    return None
+
+
 def _es_bbox(nombre: str, prop: Any) -> bool:
     """¿Es un `bbox` de GeoJSON (RFC 7946 §5: [oeste, sur, este, norte])? Por su nombre estándar y su forma.
 
     Un arreglo de números llamado `bbox` en el que caben 4: esa es la definición del miembro `bbox`.
     """
-    if nombre.casefold() != "bbox" or not isinstance(prop, dict) or prop.get("type") != "array":
+    arreglo = _variante_arreglo(prop) if nombre.casefold() == "bbox" else None
+    if arreglo is None:
         return False
-    items = prop.get("items") or {}
+    items = arreglo.get("items") or {}
     if not isinstance(items, dict) or items.get("type") not in ("number", "integer", None):
         return False
-    return int(prop.get("minItems") or 0) <= 4 <= int(prop.get("maxItems") or 4)
+    return int(arreglo.get("minItems") or 0) <= 4 <= int(arreglo.get("maxItems") or 4)
+
+
+def solo_rectangulo(spec: Any) -> bool:
+    """¿El argumento recibe solo el RECTÁNGULO de la capa (un bbox), no su forma?"""
+    acepta = set((spec or {}).get("accepts") or []) if isinstance(spec, dict) else set()
+    return "bbox" in acepta and not acepta & {"geometry", "geojson_geometry"}
 
 
 def geo_inferido(esquema: Any) -> dict:
@@ -151,7 +173,7 @@ def _esquema_con_referencias(esquema: dict, geo_in: dict) -> dict:
     for nombre, spec in geo_in.items():
         if nombre in props and _admite_geometria(props[nombre]):
             props[nombre] = dict(_REFERENCIA_GEO)
-            if set((spec or {}).get("accepts") or []) == {"bbox"}:
+            if solo_rectangulo(spec):
                 props[nombre]["description"] += _SOLO_RECTANGULO
     return {**esquema, "properties": props}
 
@@ -160,7 +182,8 @@ _SOLO_RECTANGULO = (
     " Este argumento recibe solo el RECTÁNGULO que envuelve la capa (o los cuatro números "
     "oeste,sur,este,norte si el usuario los dio), no su forma: para una zona a N km/m de algo, pasa la "
     "capa de su buffer (`ws_buffer`); lo que el servicio devuelva en las esquinas del rectángulo puede "
-    "quedar a más de esa distancia."
+    "quedar a más de esa distancia, así que no lo presentes como «a menos de N» sin comprobarlo contra "
+    "el buffer. El rectángulo de un `punto` no tiene área: no sirve como zona alrededor de él."
 )
 
 

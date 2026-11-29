@@ -13,7 +13,7 @@ from geo_copilot.platform.capabilities import ToolOutcome
 from geo_copilot.platform.mcp.config import ServerConfig
 from geo_copilot.platform.mcp.connection import McpConnection, McpError
 from geo_copilot.platform.mcp.materializar import _materializar
-from geo_copilot.platform.mcp.referencias import _limitar, _resolver_geo
+from geo_copilot.platform.mcp.referencias import _limitar, _resolver_geo, solo_rectangulo
 
 if TYPE_CHECKING:
     from geo_copilot.platform.mcp.hub import EstadoTool, McpHub
@@ -65,7 +65,7 @@ async def ejecutar_tool(hub: McpHub, cfg: ServerConfig, tool: str, est: EstadoTo
     if cambiados := {k: v for k, v in args.items() if sin_fijos.get(k, object()) != v}:
         # la traza mostraba `geometria: False` (lo que pidió el LLM) cuando salió `True` (2026-11-02)
         out.args_enviados = {**pedidos, **cambiados}
-    if out.success and (zonas := _zonas_usadas(est, pedidos, working)):
+    if out.success and (zonas := _zonas_usadas(est, pedidos, working, args)):
         out.observation += " [Núcleo] zona usada: " + "; ".join(zonas)
     if cfg.trust == "untrusted" and out.success:
         # desde aquí, lo que el LLM haga en OTROS servidores pudo sugerirlo este texto
@@ -80,7 +80,7 @@ _ZONAS = {"viewport": "la zona VISIBLE del mapa en ese momento (un rectángulo, 
           "dibujo": "lo último que dibujó el usuario", "activa": "la capa de trabajo actual"}
 
 
-def _zonas_usadas(est: EstadoTool, pedidos: dict, working: dict) -> list[str]:
+def _zonas_usadas(est: EstadoTool, pedidos: dict, working: dict, enviados: dict | None = None) -> list[str]:
     """Qué zona fue cada referencia geo de la llamada, en palabras.
 
     V5 (capas globales): «¿qué coberturas hay en Chía?» se midió con `viewport` (2 629 km²: lo visible) y
@@ -88,14 +88,27 @@ def _zonas_usadas(est: EstadoTool, pedidos: dict, working: dict) -> list[str]:
     """
     capas = {c.get("id"): c.get("name") for c in ((working.get("map_context") or {}).get("layers") or [])}
     salida = []
-    for nombre in ((est.geo or {}).get("inputs") or {}) if est.geo else {}:
+    for nombre, spec in (((est.geo or {}).get("inputs") or {}) if est.geo else {}).items():
         valor = pedidos.get(nombre)
         if not isinstance(valor, str):
             continue
         v = valor.strip()
         quien = _ZONAS.get(v) or (f"la capa «{capas[v]}»" if capas.get(v) else f"la capa `{v}`")
-        salida.append(f"`{nombre}` = {quien}")
+        salida.append(f"`{nombre}` = {quien}{_solo_su_rectangulo(spec, (enviados or {}).get(nombre))}")
     return salida
+
+
+def _solo_su_rectangulo(spec: Any, enviado: Any) -> str:
+    """El hecho de que el servicio recibió el RECTÁNGULO de la zona, no su forma (si fue así).
+
+    Navegador 2026-11-03: «a menos de 5 km» contra un `*_en_zona` que pide `bbox`: lo que cae en
+    las esquinas del rectángulo del buffer está hasta ~1,41·N lejos y el servicio no da distancias.
+    """
+    if not solo_rectangulo(spec) or not (isinstance(enviado, list) and len(enviado) == 4):
+        return ""
+    caja = ", ".join(f"{float(x):.5f}" for x in enviado)
+    return (f" (el servicio recibió solo su RECTÁNGULO [{caja}], no su forma: lo que caiga en sus "
+            "esquinas puede quedar fuera de ella)")
 
 
 #: Argumento del NÚCLEO (no del servidor) en las tools que producen capas: el nombre con que la capa

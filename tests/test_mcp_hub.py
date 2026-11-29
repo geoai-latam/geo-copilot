@@ -694,6 +694,15 @@ def test_un_bbox_sin_meta_geo_se_pide_como_referencia():
     # un arreglo de números que no se llama bbox, o un bbox que no cabe en 4, no es una zona
     assert geo_inferido({"properties": {"rgba": _BBOX_TERRNOVA}}) == {}
     assert geo_inferido({"properties": {"bbox": {**_BBOX_TERRNOVA, "minItems": 6, "maxItems": 6}}}) == {}
+    # opcional, en la forma usual de Pydantic/FastMCP, sigue siendo un bbox
+    assert geo_inferido({"properties": {"bbox": {"anyOf": [_BBOX_TERRNOVA, {"type": "null"}]}}}) == geo
+    assert geo_inferido({"properties": {"bbox": {**_BBOX_TERRNOVA, "type": ["array", "null"]}}}) == geo
+    assert geo_inferido({"properties": {"bbox": {"anyOf": [_BBOX_TERRNOVA, {"type": "string"}]}}}) == {}
+    # un servidor propio que declara bbox + layer_ref también recibe solo el rectángulo: se le dice igual
+    propio = _esquema_con_referencias(esquema, {"bbox": {"accepts": ["bbox", "layer_ref"]}})["properties"]["bbox"]
+    assert "RECTÁNGULO" in propio["description"]
+    forma = _esquema_con_referencias(esquema, {"bbox": {"accepts": ["geometry", "bbox"]}})["properties"]["bbox"]
+    assert "RECTÁNGULO" not in forma["description"]
 
 
 @pytest.mark.asyncio
