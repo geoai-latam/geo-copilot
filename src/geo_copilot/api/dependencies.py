@@ -35,6 +35,12 @@ async def hitl_websocket_notification(session_id: str, approval_data: dict) -> N
     await send_approval_request(session_id, approval_data)
 
 
+async def hitl_websocket_cierre(session_id: str, cierre: dict) -> None:
+    """Avisa por el WebSocket de que una solicitud HITL se cerró (su panel debe cerrarse)."""
+    from geo_copilot.api.ws_envios import send_approval_closed
+    await send_approval_closed(session_id, cierre)
+
+
 class AppState(CicloVidaMixin):
     """Estado global de la aplicación."""
 
@@ -190,6 +196,7 @@ class AppState(CicloVidaMixin):
         self._hitl_manager = HITLManager(
             notification_callback=hitl_websocket_notification
         )
+        self._hitl_manager.set_cierre_callback(hitl_websocket_cierre)
         # F7: respuestas que entran por otro worker, y reanudación tras un reinicio
         self._hitl_manager.conectar_bus()
         self._hitl_manager.set_reanudador(estado_compartido.reanudar_turno)

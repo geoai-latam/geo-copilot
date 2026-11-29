@@ -71,6 +71,11 @@ class HITLManager(HITLRespuestasMixin):
         #: aprobado como pre-aprobación de ESA solicitud.
         self._reanudador: Reanudador | None = None
         self._en_bus = False
+        #: Aviso de CIERRE a la sesión (expiró, se respondió, «Detener»): el panel que se abrió con
+        #: el aviso de la solicitud se cierra con este, aunque nadie la haya respondido desde él.
+        self._cierre_callback: NotificationCallback | None = None
+        #: id → (sesión, estado) de las que se cerraron aquí: el POST tardío dice «expirada» (410)
+        self._cerradas: dict[str, tuple[str | None, str]] = {}
 
     def set_reanudador(self, reanudador: Reanudador | None) -> None:
         self._reanudador = reanudador
@@ -93,6 +98,14 @@ class HITLManager(HITLRespuestasMixin):
     def set_notification_callback(self, callback: NotificationCallback) -> None:
         """Set the notification callback for WebSocket updates."""
         self._notification_callback = callback
+
+    def set_cierre_callback(self, callback: NotificationCallback | None) -> None:
+        """Quién avisa a la sesión de que una solicitud se cerró (el mismo canal que la abrió)."""
+        self._cierre_callback = callback
+
+    def cerrada(self, request_id: str) -> tuple[str | None, str] | None:
+        """(sesión, estado) si la solicitud se cerró en este proceso; None si no se sabe de ella."""
+        return self._cerradas.get(request_id)
 
     async def request_approval(
         self,
@@ -122,6 +135,7 @@ class HITLManager(HITLRespuestasMixin):
         self._callbacks[request.id] = asyncio.Event()
         renovador: asyncio.Task[None] | None = None
         reclamada = False
+        respuesta: HITLResponse | None = None  # sin respuesta: «Detener» o un fallo (se cierra igual)
         # F7 (auditoría): TODO lo que sigue va dentro del try — si se cancela («Detener») o falla
         # Redis mientras se guarda, audita o notifica, el finally para el renovador y limpia.
         try:
@@ -144,14 +158,15 @@ class HITLManager(HITLRespuestasMixin):
             # como huérfana y reanudó el turno: este no ejecuta nada (lo aprobado corre UNA vez,
             # allí). Un fallo de Redis aquí se propaga: no se ejecuta algo sin haberlo reclamado.
             reclamada, guardada = await almacen().reclamar(request.id)
-            return self._tras_reclamar(request, reclamada, guardada)
-
+            respuesta = self._tras_reclamar(request, reclamada, guardada)
+            return respuesta
         except TimeoutError:
             reclamada, guardada = await self._respuesta_guardada(request)
-            return await self._expirar(request, reclamada, guardada)
-
+            respuesta = await self._expirar(request, reclamada, guardada)
+            return respuesta
         finally:
             await self._limpiar(request, renovador, reclamada)
+            await self._avisar_cierre(request, respuesta.status.value if respuesta else "cancelled")
 
     def _nueva_solicitud(self, action_type: HITLActionType, title: str, description: str,
                          details: dict[str, Any] | None, risks: list[str] | None, preview: str | None,
@@ -285,6 +300,21 @@ class HITLManager(HITLRespuestasMixin):
                 await almacen().resolver(request.id)
             except Exception:  # la clave caduca sola (TTL); no tumba el turno
                 logger.warning(f"HITL {request.id}: no se pudo limpiar del almacén", exc_info=True)
+
+    async def _avisar_cierre(self, request: HITLRequest, estado: str) -> None:
+        """La solicitud ya no espera respuesta: se recuerda (POST tardío → 410) y se avisa a la sesión
+        por el canal que la abrió, para que su panel se cierre aunque nadie la respondiera desde él."""
+        self._cerradas[request.id] = (request.session_id, estado)
+        while len(self._cerradas) > self._MAX_RESPONSES:
+            self._cerradas.pop(next(iter(self._cerradas)), None)
+        if self._cierre_callback is None or not request.session_id:
+            return
+        try:
+            await self._cierre_callback(request.session_id, {
+                "approval_id": request.id, "status": estado,
+                "turno_id": (request.metadata or {}).get("turno_id")})
+        except Exception:  # el aviso es cortesía para la UI: su fallo no cambia la decisión
+            logger.warning(f"HITL {request.id}: no se pudo avisar del cierre a la sesión", exc_info=True)
 
     async def _mantener_concesion(self, id_: str) -> None:
         """Renueva la concesión mientras se espera y, de paso, mira el almacén: la respuesta durable

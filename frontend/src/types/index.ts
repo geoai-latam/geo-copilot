@@ -268,7 +268,7 @@ export interface WSMessage {
 // Espejo de geo_copilot.api.websocket.WSMessageType (backend).
 //
 // Cliente → Servidor: query, approval, cancel, ping
-// Servidor → Cliente: status, progress, result, error, approval_request,
+// Servidor → Cliente: status, progress, result, error, approval_request, approval_closed,
 // pong, retry_*, plan_created, step_started, step_completed,
 // execution_cancelled.
 export type WSMessageType =
@@ -283,6 +283,7 @@ export type WSMessageType =
   | 'result'
   | 'error'
   | 'approval_request'
+  | 'approval_closed'
   | 'pong'
   // Autonomía / progreso
   | 'retry_started'

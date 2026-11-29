@@ -123,6 +123,7 @@ async def get_approval(
     response_model=ApprovalResultResponse,
     responses={
         404: {"model": ErrorResponse, "description": "Approval not found"},
+        410: {"model": ErrorResponse, "description": "Approval expired or already closed"},
         400: {"model": ErrorResponse, "description": "Invalid action"},
     },
     summary="Approve or reject",
@@ -142,10 +143,7 @@ async def submit_approval(
     req = await hitl_manager.buscar(approval_id)
 
     if not req:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Approval {approval_id} not found or already processed"
-        )
+        raise _ya_no_esta(hitl_manager, approval_id, approval_request.session_id)
 
     # SEC-3: enforce session ownership. The caller must declare the session
     # they own and it must match the session that opened the HITL request.
@@ -208,6 +206,19 @@ async def submit_approval(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=sanitize_error_for_client(e)
         ) from e
+
+
+def _ya_no_esta(hitl_manager: HITLManager, approval_id: str, session_id: str) -> HTTPException:
+    """La solicitud no está pendiente. Si se cerró aquí y es de esta sesión, 410 con el motivo (el
+    panel la cierra y lo dice); si no se sabe de ella —o es de otra sesión—, 404 como siempre."""
+    cierre = hitl_manager.cerrada(approval_id)
+    if cierre is None or cierre[0] != session_id:
+        return HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                             detail=f"Approval {approval_id} not found or already processed")
+    motivo = {"expired": "expiró: el agente siguió sin esa consulta",
+              "cancelled": "se cerró: el turno se detuvo"}.get(cierre[1], "ya se había respondido")
+    return HTTPException(status_code=status.HTTP_410_GONE, detail=f"La solicitud {motivo}.",
+                         headers={"X-Approval-Status": cierre[1]})
 
 
 @router.get(
