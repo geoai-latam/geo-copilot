@@ -365,7 +365,8 @@ La frontera de seguridad no es su uid sino la allowlist — el contenedor va con
 > antes del cambio: `POST /containers/create` devolvía **400 del daemon**
 > («invalid reference format»), no 403 del proxy; la petición atravesaba el
 > filtro. **Cualquier variante que filtre por sección reabre ese agujero.**
-> Detalle en [`AUDITORIA_SEGURIDAD_2026-07-27.md`](../AUDITORIA_SEGURIDAD_2026-07-27.md).
+> El detalle está en la auditoría de seguridad interna del 27-jul-2026, que no forma parte de
+> este repositorio.
 
 Arrancar todo:
 
