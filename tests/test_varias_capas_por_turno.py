@@ -50,18 +50,23 @@ class _Workspace:
         return self.capas[ds]
 
 
-async def _turno_con_tres_capas(ws: _Workspace) -> dict:
+async def _turno_con_tres_capas(ws: _Workspace, *ordenes: dict) -> dict:
+    """El turno: las tres capas, luego las `ordenes` al mapa (map_command real), luego `answer`."""
+    from geo_copilot.orchestrator.capabilities_mapa import _map_command
     from geo_copilot.platform.mcp import materializar as m
 
     cfg = SimpleNamespace(id="x", tiles=SimpleNamespace(prefixes=[]), trust="trusted")
 
     async def dispatch(graph, working, name, args):
+        if name == "map_command":
+            return await _map_command(graph, working, args)
         titulo, n = _CAPAS[name]
         gr = {"geo_result": "1", "facts": {"elementos": n},
               "artifacts": [{"kind": "feature_collection", "name": "x", "crs": "EPSG:4326", "data": _fc(n)}]}
         return await m._materializar(cfg, name, gr, working, args, titulo=titulo)
 
     script = [tool_call_response(n, {}, call_id=f"c{i}") for i, n in enumerate(_CAPAS)]
+    script += [tool_call_response("map_command", o, call_id=f"o{i}") for i, o in enumerate(ordenes)]
     script.append(tool_call_response("answer", {"text": "Te dejé el límite, los páramos y los títulos."},
                                      call_id="fin"))
     graph = SimpleNamespace(llm=ScriptedLLM(script))
@@ -118,3 +123,36 @@ def test_la_capa_previa_lleva_su_estilo_solo_si_era_el_del_resultado():
     apartar_capa_previa(igual, {"result_layer_ref": {"id": "ds_a"}})
     apartar_capa_previa(igual, {"data": {"results": []}})
     assert "capas_previas" not in igual
+
+
+@pytest.mark.asyncio
+async def test_una_orden_al_mapa_sobre_una_capa_anterior_del_turno_se_acepta_y_lleva_su_dataset():
+    """Navegador con Terrnova (2026-11-29): geocodificó la dirección (la PRIMERA capa del turno), trajo
+    cuatro capas más y «zoom_to» sobre el punto falló: «la capa [ds_…] no está en el mapa». El
+    frontend encuadró la última (la amenaza que cubre medio Bogotá) y el inmueble se perdió."""
+    ws = _Workspace()
+    primera = "ds_0000000000000000"  # el id que el workspace da a la primera capa del turno
+    result = await _turno_con_tres_capas(ws, {"op": "zoom_to", "layer_id": primera, "args": {}})
+    assert result["map_commands"] == [{"op": "zoom_to", "layer_id": primera, "args": {"bbox": None},
+                                       "reason": None}]
+    arts = await _artefactos_de_la_respuesta(result, ws)
+    capas = [a.layer.id for a in arts if a.kind == "layer"]
+    ordenes = [a.command for a in arts if a.kind == "map_command"]
+    assert capas[0] == primera and capas[-1] == result["result_layer_ref"]["id"]
+    assert [(o.op, o.layer_id) for o in ordenes] == [("zoom_to", primera)]
+    # las capas van antes que la orden: el cliente ya tiene la del punto cuando la encuadra
+    assert arts.index(next(a for a in arts if a.kind == "map_command")) > len(capas) - 1
+
+
+@pytest.mark.asyncio
+async def test_la_orden_sobre_una_capa_que_no_es_del_turno_ni_del_mapa_sigue_rechazandose():
+    from geo_copilot.orchestrator.capabilities_mapa import _map_command
+
+    working = {"capas_previas": [{"layer_ref": {"id": "ds_aaaaaaaaaaaaaaaa", "name": "Dirección"}}],
+               "result_layer_ref": {"id": "ds_bbbbbbbbbbbbbbbb"}}
+    ok = await _map_command(None, dict(working), {"op": "set_opacity", "layer_id": "[ds_aaaaaaaaaaaaaaaa]",
+                                                  "args": {"opacity": 0.5}})
+    assert ok.success and "«Dirección»" in ok.observation
+    assert ok.delta["map_commands"][0]["layer_id"] == "ds_aaaaaaaaaaaaaaaa"
+    mal = await _map_command(None, dict(working), {"op": "zoom_to", "layer_id": "ds_cccccccccccccccc"})
+    assert not mal.success and "«Dirección» (de este turno)" in mal.observation

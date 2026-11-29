@@ -20,7 +20,8 @@ import { useTiempo } from '@/lib/tiempo'
 import { registrarMapaActivo } from '@/lib/mapaActivo'
 import { firmaDeCapa, rendererDe, type RenderCtx } from '@/lib/renderers'
 import { idsDeResaltado } from '@/lib/renderers/vector'
-import { esDibujo, registrarMapa } from '@/lib/dibujo'
+import { registrarMapa } from '@/lib/dibujo'
+import { autoEncuadra } from '@/lib/autoEncuadre'
 import { useOperaciones } from '@/lib/operaciones'
 import { filtroResaltado, tocaLazo, type Origen } from '@/lib/seleccion'
 import { useMenuContextual } from '@/lib/menuContextual'
@@ -217,10 +218,8 @@ function syncCapas(map: maplibregl.Map, layers: MapLayer[], gestionadas: Gestion
   } catch (err) {
     console.error('[MapLibreMap] fallo al ordenar las capas', err)
   }
-  // Vuela a la capa recién añadida (si el store no tiene ya un flyTo pendiente para ella).
-  // Un dibujo NO: el usuario lo acaba de trazar donde está mirando (V5 FH.3: el
-  // mapa saltaba a zoom 18 sobre el polígono recién dibujado).
-  if (nueva && !esDibujo(nueva) && useMapStore.getState().flyToLayerId !== nueva.id) {
+  // Vuela a la capa recién añadida, salvo que el encuadre ya lo decida otro (lib/autoEncuadre).
+  if (autoEncuadra(nueva, gestionadas) && nueva) {
     const b = rendererDe(nueva.kind).bounds(nueva)
     if (b) encuadrar(map, b as Caja)
   }
