@@ -1,9 +1,14 @@
-"""¿La respuesta directa del router afirma hechos del mundo? (plan de fiabilidad F1).
+"""Juicios cortos sobre un BORRADOR de respuesta escrito sin consultar nada; los decide el LLM, sin
+listas de palabras.
 
-El router puede contestar él mismo (`direct_response`) sin consultar nada. Una sola señal dentro de su
-prompt de ~23 k caracteres no basta: con la pregunta sobre la licencia de Open-Meteo marcaba «no requiere
-fuente» y respondía, falso, que se puede usar comercialmente. Aquí un juicio corto y enfocado mira el
-BORRADOR de la respuesta (no la pregunta) y lo decide el LLM, sin listas de palabras.
+- `afirma_hechos` (plan de fiabilidad F1): ¿la respuesta directa del router afirma hechos del mundo? El
+  router puede contestar él mismo (`direct_response`); una sola señal dentro de su prompt de ~23 k
+  caracteres no bastaba: con la licencia de Open-Meteo marcaba «no requiere fuente» y respondía, falso,
+  que se puede usar comercialmente.
+- `dato_sin_respaldo` (B3): ¿el borrador de un SEGUIMIENTO da un dato que no está en sus hechos?
+
+Si el juicio falla, se conserva el camino de siempre (fail-open) y el fallo se cuenta en
+`geo_juicio_fallos_total{juicio}`: un filtro del proveedor que lo bloquee no lo apaga en silencio.
 """
 
 from __future__ import annotations
@@ -50,6 +55,7 @@ async def afirma_hechos(llm: Any, query: str, respuesta: str) -> bool:
         )
     except Exception as exc:  # noqa: BLE001 — sin juicio, el camino de siempre
         logger.warning(f"[verificador_hechos] sin juicio ({type(exc).__name__}); se conserva la respuesta directa")
+        _contar_fallo("afirma_hechos")
         return False
     logger.info(f"[verificador_hechos] pide_dato={r.get('pide_dato')} afirma_hechos={r.get('afirma_hechos')} · "
                 f"{str(r.get('motivo', ''))[:160]}")
@@ -58,7 +64,16 @@ async def afirma_hechos(llm: Any, query: str, respuesta: str) -> bool:
     return bool(r.get("pide_dato") or r.get("afirma_hechos"))
 
 
+def _contar_fallo(juicio: str) -> None:
+    from geo_copilot.platform import observabilidad
+
+    observabilidad.registrar_juicio_fallo(juicio)
+
+
+# Instrucciones (sistema) y datos (usuario) en mensajes aparte, como el seguimiento (V5 EH.6): juntos en un
+# solo mensaje de usuario, el filtro de contenido del proveedor (Prompt Shields) los marcó como «jailbreak».
 _PROMPT_RESPALDO = cargar_prompt("verificador_respaldo")
+_DATOS_RESPALDO = cargar_prompt("verificador_respaldo_datos")
 _ESQUEMA_RESPALDO: dict[str, Any] = {
     "type": "object",
     "properties": {
@@ -94,7 +109,8 @@ async def dato_sin_respaldo(llm: Any, hechos: str, respuesta: str) -> str | None
     try:
         r = await structured_call(
             llm,
-            [LLMMessage(role="user", content=_PROMPT_RESPALDO.format(hechos=hechos, respuesta=respuesta))],
+            [LLMMessage(role="system", content=_PROMPT_RESPALDO),
+             LLMMessage(role="user", content=_DATOS_RESPALDO.format(hechos=hechos, respuesta=respuesta))],
             name="verificar_respaldo",
             description="Reporta si cada dato que da la respuesta está escrito en los hechos.",
             parameters=_ESQUEMA_RESPALDO,
@@ -102,6 +118,7 @@ async def dato_sin_respaldo(llm: Any, hechos: str, respuesta: str) -> str | None
         )
     except Exception as exc:  # noqa: BLE001 — sin juicio, el camino de siempre
         logger.warning(f"[verificador_hechos] respaldo sin juicio ({type(exc).__name__}); se conserva el seguimiento")
+        _contar_fallo("dato_sin_respaldo")
         return None
     falta = str(r.get("que_consultar") or "").strip()
     logger.info(f"[verificador_hechos] respaldada={r.get('respaldada')} · {falta[:160]}")

@@ -20,6 +20,9 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
+#: Lo que ve el usuario cuando el seguimiento juzga que hay que medir y la política no deja pasar al bucle.
+_PIDE_UN_ANALISIS = "Para responder eso hay que consultarlo o calcularlo; pídemelo como un análisis y lo mido."
+
 
 async def narrate_plan_outcome(
     graph: GeoAgentGraph,
@@ -258,9 +261,9 @@ async def run(graph: GeoAgentGraph, state: GraphState) -> dict:
                     logger.info("[InsightsAgent] follow_up → agent_loop: %s", result.get("motivo_ejecutar"))
                     return await agent_loop.run(graph, {**state, "intent": "analyze",
                                                         "interpretacion_previa": result.get("motivo_ejecutar")})
-                result = {**result, "final_response": (
-                    "Para responder eso hay que calcularlo (" + str(result.get("motivo_ejecutar") or "")
-                    + "); pídemelo como un análisis y lo mido.")}
+                # el motivo no va al usuario (lo escribe un LLM que vio el SQL y las filas): al log
+                logger.info("[InsightsAgent] follow_up sin bucle, falta: %s", result.get("motivo_ejecutar"))
+                result = {**result, "final_response": _PIDE_UN_ANALISIS}
             # El Responder lee ``final_response``; si ``handle_follow_up``
             # devolvió ``response`` (compat), normalizamos.
             if "response" in result and "final_response" not in result:
