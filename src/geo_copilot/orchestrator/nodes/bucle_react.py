@@ -145,8 +145,9 @@ def nota_del_verificador(gap: str) -> str:
 # respaldo y el agente se retractó de una cifra correcta (Terranova F6, 2026-10-23).
 OBS_JUEZ = 2000
 # Lo que más informa de un resultado, primero: así el recorte no deja el dato detrás de los
-# metadatos (rt/1 pone solicitud, entrada y huella antes de `datos`; la procedencia es larga).
-_PRIMERO = ("estado", "datos", "avisos", "errores", "hechos", "facts", "message", "error")
+# metadatos (rt/1 pone solicitud, entrada y huella antes de `datos`; la procedencia es larga). Los
+# avisos antes que `datos`: una página de 50 elementos los dejaba fuera y con ellos el «página 1 de 3».
+_PRIMERO = ("estado", "avisos", "errores", "datos", "hechos", "facts", "message", "error")
 
 
 def hechos_para_el_juez(observacion: str, limite: int) -> str:

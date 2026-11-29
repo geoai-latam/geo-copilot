@@ -209,9 +209,18 @@ async def _llamar(hub: McpHub, con: McpConnection, cfg: ServerConfig, tool: str,
         if gr is not None:
             return await _materializar(cfg, tool, gr, working, args, titulo=titulo)
 
-    # G0: texto/JSON tal cual (con la procedencia reducida a lo que se cita), delimitado como dato externo.
-    # Sin `facts` a propósito: el panel de acciones mostraría sus claves de primer nivel en lugar del
-    # texto con los datos; aquí la procedencia que ve la UI es la breve (cita, licencia y fechas).
+    return _resultado_g0(cfg, sc, textos)
+
+
+def _resultado_g0(cfg: ServerConfig, sc: Any, textos: list[str]) -> ToolOutcome:
+    """G0: texto/JSON tal cual (con la procedencia reducida a lo que se cita), delimitado como dato
+    externo; lo que la fuente dice del resultado (estado, avisos, errores) va primero.
+
+    Sin `facts` a propósito: el panel de acciones mostraría sus claves de primer nivel en lugar del
+    texto con los datos; aquí la procedencia que ve la UI es la breve (cita, licencia y fechas).
+    """
+    if isinstance(sc, dict):
+        sc = _lo_que_dice_la_fuente_primero(sc)
     cuerpo = (json.dumps(procedencia_breve(sc), ensure_ascii=False, default=str) if sc is not None
               else " ".join(textos))
     return ToolOutcome(
@@ -262,7 +271,19 @@ def _desanidar_geo_result(sc: Any) -> Any:
     if not (isinstance(interno, dict) and interno.get("geo_result") == "1"):
         return sc
     sobre = {k: v for k, v in sc.items() if k != "geo_result"}
-    return {**interno, "facts": {**(interno.get("facts") or {}), **sobre}}
+    return {**interno, "facts": _lo_que_dice_la_fuente_primero({**(interno.get("facts") or {}), **sobre})}
+
+
+#: Lo que el servidor DICE de su propio resultado (rt/1: `estado`, `avisos`, `errores`). Va delante de
+#: `datos` y `procedencia` en lo que lee el LLM: la observación tiene tope y el sobre rt/1 los pone al
+#: final, detrás de una página de 50 elementos. Auditoría 2026-11-03: «Lista larga: van los elementos
+#: 1-50 de 112 (página 1 de 3)» quedaba recortado y el agente presentó la primera página como el total.
+_DICHO_POR_LA_FUENTE = ("estado", "avisos", "errores")
+
+
+def _lo_que_dice_la_fuente_primero(hechos: dict) -> dict:
+    """Los mismos hechos, con `estado`, `avisos` y `errores` (si vienen) al principio."""
+    return {**{k: hechos[k] for k in _DICHO_POR_LA_FUENTE if k in hechos}, **hechos}
 
 
 def _decision(cfg: ServerConfig, riesgo: str) -> str:
