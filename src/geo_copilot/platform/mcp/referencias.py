@@ -48,10 +48,13 @@ class _CapaDemasiadoGrande(Exception):
 #: las referencias listadas eran todas del mapa, y la única que podía dar un polígono era `dibujo`: el
 #: agente le pedía al usuario dibujarlo. El nombre ya es el DÓNDE; lo que falta es convertirlo en capa.
 LUGAR_NOMBRADO = (
-    "Un lugar que el usuario NOMBRÓ (una dirección, un barrio, un municipio) no se le pide dibujar ni "
-    "marcar: si tienes una herramienta que dé la geometría o el punto de un lugar por su nombre (un "
-    "geocodificador), tráelo tú como capa con ella y pasa esa capa."
+    "Un lugar que el usuario NOMBRÓ (dirección, barrio, municipio) no se le pide en el mapa: tráelo tú "
+    "como capa con una herramienta que lo busque por su nombre (su límite si se pide un área) y pasa esa capa."
 )
+
+#: Las referencias que nombran algo DEL MAPA: si no resuelven, lo que falta está en el mapa (p. ej. `punto`
+#: sin punto marcado), y el hecho del lugar nombrado no aplica.
+_REFS_DEL_MAPA = frozenset({"activa", "seleccion", "viewport", "dibujo", "punto"})
 
 _REFERENCIA_GEO = {
     "type": "string",
@@ -167,6 +170,10 @@ def _una_geometria(fc: dict, tipos: list[str]) -> tuple[dict | None, str | None]
     if simple.get(unida.geom_type) in tipos and len(getattr(unida, "geoms", [])) > 1:
         return None, (f"es un {unida.geom_type} de {len(unida.geoms)} partes separadas y el servicio solo "
                       f"acepta {', '.join(tipos)}: pásale una parte (`seleccion`) o di al usuario que no se puede de una vez")
+    if "Point" in unida.geom_type and any("Polygon" in t for t in tipos):
+        # Una dirección geocodificada es un punto: el servicio pide un área (navegador 2026-11-03)
+        return None, (f"es {unida.geom_type}, sin área, y el servicio solo acepta {', '.join(tipos)}: pásale el "
+                      "límite del lugar o una zona alrededor del punto (`ws_buffer` de esa capa)")
     return None, f"es {unida.geom_type} y el servicio solo acepta {', '.join(tipos)}"
 
 
@@ -424,6 +431,12 @@ def _pista_de_lugar(valor: str) -> str:
             "la capa que deja (su id `ds_…` o su nombre). ")
 
 
+def _pista_de_nombre(valor: str) -> str:
+    """El hecho del lugar nombrado, salvo que el valor sea una referencia del mapa o del workspace."""
+    v = valor.strip()
+    return "" if v in _REFS_DEL_MAPA or v.startswith("ds_") else LUGAR_NOMBRADO + " "
+
+
 def _valor_de_capa(fc: dict, acepta: set, spec: Any) -> tuple[Any, str | None]:
     """Lo que recibe el servicio por una capa: una geometría, la capa entera o su bbox."""
     if "geojson_geometry" in acepta:
@@ -468,7 +481,7 @@ async def _resolver_geo(est: EstadoTool, working: dict, args: dict) -> tuple[dic
         if fc is None:
             if acepta & {"geometry", "bbox", "layer_ref", "geojson_geometry"}:
                 return args, (f"`{valor}` no es una capa de esta sesión para el argumento `{nombre}`. "
-                              f"{_pista_de_lugar(valor) or LUGAR_NOMBRADO + ' '}"
+                              f"{_pista_de_lugar(valor) or _pista_de_nombre(valor)}"
                               f"Referencias válidas ahora: {_referencias_validas(working)}")
             continue
         valor_geo, motivo = _valor_de_capa(fc, acepta, spec)
