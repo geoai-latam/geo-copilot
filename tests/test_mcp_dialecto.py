@@ -143,6 +143,6 @@ async def test_la_evaluacion_del_hub_traduce_el_meta_geo(tools):
                                                  "description": "Ambiente (prueba).", "tools": {"allow": ["*"]}}]}).servers[0]
     tool = SimpleNamespace(name=t["name"], description=t.get("description"), inputSchema=t["inputSchema"],
                            meta=t.get("_meta"), annotations=None)
-    est = await McpHub(McpConfig.model_validate({"servers": []}))._evaluar(cfg, tool)
+    est, _ = await McpHub(McpConfig.model_validate({"servers": []}))._evaluar(cfg, tool)
     assert set(est.geo["inputs"]) == {"poligono", "corredor"}
     assert est.geo["outputs"] == ["feature_collection"]
