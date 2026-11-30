@@ -59,6 +59,8 @@ def _aspecto(lyr: dict) -> str:
                 f"{c.get('label')}={c.get('color')}" for c in clases[:6]) + ("…" if len(clases) > 6 else "")
         elif est.get("fill_color"):
             txt += f", color {est['fill_color']}"
+        if isinstance(est.get("fill_opacity"), int | float):
+            txt += ", solo contorno" if est["fill_opacity"] == 0 else f", relleno al {round(est['fill_opacity'] * 100)} %"
         detalles = [f"{n} {est[k]}" for k, n in (("classification_method", "método"), ("color_scheme", "rampa"))
                     if est.get(k)]
         if detalles:

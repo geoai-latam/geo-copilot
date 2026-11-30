@@ -31,7 +31,8 @@ def _hecho_estilo_actual(estilo: dict | None) -> str:
         return ""
     partes = [f"tipo {estilo.get('symbology_type')}"]
     for clave, nombre in (("classification_field", "campo"), ("classification_method", "método"),
-                          ("num_classes", "clases"), ("color_scheme", "rampa (color_scheme)")):
+                          ("num_classes", "clases"), ("color_scheme", "rampa (color_scheme)"),
+                          ("fill_opacity", "opacidad del relleno (fill_opacity; 0 = solo contorno)")):
         if estilo.get(clave) not in (None, ""):
             partes.append(f"{nombre} {estilo[clave]}")
     texto = "ESTILO QUE LA CAPA TIENE AHORA EN EL MAPA: " + ", ".join(partes) + "." + chr(10)
@@ -129,6 +130,12 @@ _PARAMETROS_DISENO = {
             "additionalProperties": {"type": "string"},
             "description": "Solo unique_values: {valor: '#hex'} cuando el "
             "usuario nombró colores por categoría o hay una convención de dominio.",
+        },
+        "fill_opacity": {
+            "type": ["number", "null"], "minimum": 0, "maximum": 1,
+            "description": "Solo polígonos: opacidad del relleno. 0 = solo el contorno (p. ej. una zona "
+            "de consulta, un buffer o un límite que no debe tapar lo que hay debajo); null = la del mapa, "
+            "que se atenúa sola cuando hay varias capas de polígonos visibles.",
         },
         "explicit_user_request": {
             "type": "boolean",

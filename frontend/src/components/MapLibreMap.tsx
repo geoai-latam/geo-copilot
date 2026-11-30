@@ -15,6 +15,7 @@ import { transformRequestApi } from '@/lib/maplibreImagery'
 import { cabecerasAuth } from '@/lib/auth'
 import { identificar } from '@/lib/identificar'
 import { visibleEfectiva } from '@/lib/visibilidad'
+import { ordenDeDibujo, poligonosVisibles, type CapaDeEstilo } from '@/lib/legibilidadMapa'
 import { useComparacion } from '@/lib/comparacion'
 import { useTiempo } from '@/lib/tiempo'
 import { registrarMapaActivo } from '@/lib/mapaActivo'
@@ -97,8 +98,9 @@ function firstNonBasemapLayerId(map: maplibregl.Map): string | undefined {
 
 function aplicarVisibilidadYOpacidad(map: maplibregl.Map, layer: MapLayer) {
   // FH.10: encima de la del usuario, la de la comparación y la del control de tiempo
-  const vis = visibleEfectiva(layer, useMapStore.getState().layers) ? 'visible' : 'none'
-  const opac = rendererDe(layer.kind).opacityPaint(layer)
+  const todas = useMapStore.getState().layers
+  const vis = visibleEfectiva(layer, todas) ? 'visible' : 'none'
+  const opac = rendererDe(layer.kind).opacityPaint(layer, poligonosVisibles(todas, (c) => visibleEfectiva(c, todas)))
   for (const l of map.getStyle().layers ?? []) {
     if ((l as { source?: string }).source !== layer.id) continue
     map.setLayoutProperty(l.id, 'visibility', vis)
@@ -147,18 +149,12 @@ function aplicarSeleccion(map: maplibregl.Map, layer: MapLayer) {
   }
 }
 
-/** El orden de dibujo del mapa = el del store. `moveLayer` sin beforeId lleva al
- * tope: recorriendo de abajo arriba, cada grupo queda encima del anterior. El
- * basemap no se toca (sigue al fondo). */
+/** El orden de dibujo: el del store dentro de cada banda (rellenos → contornos → puntos →
+ * selección → etiquetas → dibujo `td-*` en curso, FH.3); ver `lib/legibilidadMapa`. `moveLayer`
+ * sin beforeId lleva al tope: de abajo arriba. El basemap no se toca (sigue al fondo). */
 function aplicarOrden(map: maplibregl.Map, layers: MapLayer[]) {
-  for (const layer of layers) {
-    for (const id of capasDeEstilo(map, layer.id)) map.moveLayer(id)
-  }
-  // FH.3: lo que se está dibujando o editando (terra-draw, `td-*`) siempre encima:
-  // si no, los vértices de un dibujo quedaban tapados por una capa de resultado.
-  for (const l of map.getStyle().layers ?? []) {
-    if (l.id.startsWith('td-')) map.moveLayer(l.id)
-  }
+  const estilos = (map.getStyle().layers ?? []) as CapaDeEstilo[]
+  for (const id of ordenDeDibujo(estilos, layers.map((l) => l.id))) map.moveLayer(id)
 }
 
 /** Qué hay dibujado de cada capa, para saber si hay que reconstruirla. */
