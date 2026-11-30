@@ -1,6 +1,7 @@
 """Las REFERENCIAS geo de las herramientas MCP: el LLM pasa `activa`, `ds_…`, una capa del mapa,
 `seleccion`, `viewport`, `dibujo` o `punto`, y el núcleo pone la geometría (nunca la inventa el
-LLM). También los topes de lo que viaja (a un servicio y de vuelta al LLM).
+LLM). También los topes de lo que viaja de vuelta al LLM; los de la geometría que va al servicio, en
+`topes.py`.
 
 Salió de `hub.py` (F4 del plan de calidad: 1.097 líneas), tal cual.
 """
@@ -17,11 +18,18 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-
 _MAX_OBS = 3000  # caracteres de salida externa que ve el LLM por llamada (MCP_OBS_MAX_CHARS)
-
-
 _MAX_GEO_ENTRADA = 5000  # elementos de una capa enviada a un servicio (MCP_GEO_MAX_FEATURES)
+
+#: Qué va primero en un resultado, para el LLM y para el juez (los dos recortan por el final): lo que quedó
+#: en el mapa antes que los hechos (el juez no veía «capas»); estado, avisos y errores antes que `datos`.
+ORDEN_DEL_RESULTADO = ("estado", "capas", "capa_raster", "no_se_pudo_pintar", "mapa", "avisos", "errores",
+                       "datos", "hechos", "facts", "message", "error")
+
+
+def en_orden_del_resultado(campos: dict) -> dict:
+    """Los mismos campos, con los de `ORDEN_DEL_RESULTADO` (si vienen) delante y en ese orden."""
+    return {**{k: campos[k] for k in ORDEN_DEL_RESULTADO if k in campos}, **campos}
 
 
 def _max_obs() -> int:
@@ -44,6 +52,18 @@ class _CapaDemasiadoGrande(Exception):
         self.n, self.maximo, self.bbox = n, maximo, bbox
 
 
+#: Navegador 2026-11-03 (Terrnova): con un lugar NOMBRADO («áreas protegidas en Chía») y el mapa vacío,
+#: las referencias listadas eran todas del mapa, y la única que podía dar un polígono era `dibujo`: el
+#: agente le pedía al usuario dibujarlo. El nombre ya es el DÓNDE; lo que falta es convertirlo en capa.
+LUGAR_NOMBRADO = (
+    "Un lugar que el usuario NOMBRÓ (dirección, barrio, municipio) no se le pide en el mapa: tráelo tú "
+    "como capa con una herramienta que lo busque por su nombre (su límite si se pide un área) y pasa esa capa."
+)
+
+#: Las referencias que nombran algo DEL MAPA: si no resuelven, lo que falta está en el mapa (p. ej. `punto`
+#: sin punto marcado), y el hecho del lugar nombrado no aplica.
+_REFS_DEL_MAPA = frozenset({"activa", "seleccion", "viewport", "dibujo", "punto"})
+
 _REFERENCIA_GEO = {
     "type": "string",
     "description": (
@@ -51,7 +71,7 @@ _REFERENCIA_GEO = {
         "actual, p. ej. lo que acabas de consultar), el id `ds_…` de un dataset del "
         "workspace, el [id] (o el nombre exacto) de una capa de 'CAPAS EN EL MAPA', `seleccion` (solo lo "
         "SELECCIONADO en el mapa), `viewport` (la zona visible del mapa), `dibujo` (lo último que "
-        "DIBUJÓ el usuario) o `punto` (el PUNTO MARCADO por el usuario: su «aquí»)."
+        "DIBUJÓ el usuario) o `punto` (el PUNTO MARCADO por el usuario: su «aquí»). " + LUGAR_NOMBRADO
     ),
 }
 
@@ -84,6 +104,41 @@ def _tipos_de_geometria(prop: Any) -> list[str] | None:
     return tipos or list(_TIPOS_GEOJSON)
 
 
+def _variante_arreglo(prop: Any) -> dict | None:
+    """El esquema de arreglo de un argumento, también si es opcional (`type: [array, null]` o
+    `anyOf: [{array}, {null}]`, la forma usual de Pydantic/FastMCP); None si no es un arreglo."""
+    if not isinstance(prop, dict):
+        return None
+    tipo = prop.get("type")
+    if tipo == "array" or (isinstance(tipo, list) and "array" in tipo and set(tipo) <= {"array", "null"}):
+        return prop
+    variantes = [p for p in prop.get("anyOf") or [] if isinstance(p, dict)]
+    arreglos = [p for p in variantes if p.get("type") == "array"]
+    if len(arreglos) == 1 and all(p.get("type") in ("array", "null") for p in variantes):
+        return arreglos[0]
+    return None
+
+
+def _es_bbox(nombre: str, prop: Any) -> bool:
+    """¿Es un `bbox` de GeoJSON (RFC 7946 §5: [oeste, sur, este, norte])? Por su nombre estándar y su forma.
+
+    Un arreglo de números llamado `bbox` en el que caben 4: esa es la definición del miembro `bbox`.
+    """
+    arreglo = _variante_arreglo(prop) if nombre.casefold() == "bbox" else None
+    if arreglo is None:
+        return False
+    items = arreglo.get("items") or {}
+    if not isinstance(items, dict) or items.get("type") not in ("number", "integer", None):
+        return False
+    return int(arreglo.get("minItems") or 0) <= 4 <= int(arreglo.get("maxItems") or 4)
+
+
+def solo_rectangulo(spec: Any) -> bool:
+    """¿El argumento recibe solo el RECTÁNGULO de la capa (un bbox), no su forma?"""
+    acepta = set((spec or {}).get("accepts") or []) if isinstance(spec, dict) else set()
+    return "bbox" in acepta and not acepta & {"geometry", "geojson_geometry"}
+
+
 def geo_inferido(esquema: Any) -> dict:
     """`_meta.geo` deducido del esquema cuando el servidor no lo declara.
 
@@ -92,47 +147,43 @@ def geo_inferido(esquema: Any) -> dict:
     a 5 km» dio 0 donde había 2. Con esto el LLM pasa una referencia y el núcleo pone la geometría.
     """
     props = (esquema or {}).get("properties") if isinstance(esquema, dict) else None
-    entradas = {}
+    entradas: dict[str, dict] = {}
     for nombre, prop in (props or {}).items():
         if (tipos := _tipos_de_geometria(prop)) is not None:
             entradas[nombre] = {"accepts": ["geojson_geometry"], "types": tipos}
+        elif _es_bbox(nombre, prop):
+            # Navegador 2026-11-03: «X a menos de N km de Y» contra un servicio que pide `bbox`
+            # (sin `_meta.geo`): el LLM escribía el rectángulo a mano (el del municipio entero, uno
+            # mínimo alrededor del punto) y N se perdía. Ahora pasa la capa del buffer y el núcleo
+            # pone su rectángulo.
+            entradas[nombre] = {"accepts": ["bbox"]}
     return {"inputs": entradas} if entradas else {}
 
 
-def _una_geometria(fc: dict, tipos: list[str]) -> tuple[dict | None, str | None]:
-    """La capa como UNA geometría GeoJSON de los tipos que acepta el servicio (o el motivo de no)."""
-    from shapely.geometry import mapping, shape
-    from shapely.ops import unary_union
-
-    geoms = [shape(f["geometry"]) for f in fc.get("features", []) if f.get("geometry")]
-    if not geoms:
-        return None, "no tiene geometrías"
-    unida = unary_union([g if g.is_valid else g.buffer(0) for g in geoms])
-    if unida.geom_type in tipos:
-        return dict(mapping(unida)), None
-    simple = {"MultiPolygon": "Polygon", "MultiLineString": "LineString", "MultiPoint": "Point"}
-    multi = {v: k for k, v in simple.items()}
-    if multi.get(unida.geom_type) in tipos:
-        return {"type": multi[unida.geom_type], "coordinates": [mapping(unida)["coordinates"]]}, None
-    if simple.get(unida.geom_type) in tipos and len(getattr(unida, "geoms", [])) > 1:
-        return None, (f"es un {unida.geom_type} de {len(unida.geoms)} partes separadas y el servicio solo "
-                      f"acepta {', '.join(tipos)}: pásale una parte (`seleccion`) o di al usuario que no se puede de una vez")
-    return None, f"es {unida.geom_type} y el servicio solo acepta {', '.join(tipos)}"
-
-
 def _esquema_con_referencias(esquema: dict, geo_in: dict) -> dict:
-    """El esquema que ve el LLM: los argumentos geo se piden como referencia.
-
-    Con el esquema del servidor (`aoi: object`) el LLM inventaba la geometría (V5
-    F3). La geometría real la pone `_resolver_geo`; el servidor recibe lo suyo.
-    """
+    """El esquema que ve el LLM: los argumentos geo se piden como referencia (V5 F3: con `aoi: object` el
+    LLM inventaba la geometría; la pone `_resolver_geo`). Lo que el servidor dice de ellos (topes, «va con
+    `ancho_m`») va detrás, como lo que recibe el servicio: reemplazarlo le ocultaba al LLM los topes y el ancho TOTAL."""
     if not geo_in:
         return esquema
     props = dict(esquema.get("properties") or {})
-    for nombre in geo_in:
+    for nombre, spec in geo_in.items():
         if nombre in props and _admite_geometria(props[nombre]):
-            props[nombre] = dict(_REFERENCIA_GEO)
+            servidor = str(props[nombre].get("description") or "").strip()
+            props[nombre] = {**_REFERENCIA_GEO, "description": _REFERENCIA_GEO["description"]
+                             + (f" Lo que recibe el servicio (el núcleo lo arma desde la capa): {servidor}" if servidor else "")}
+            if solo_rectangulo(spec):
+                props[nombre]["description"] += _SOLO_RECTANGULO
     return {**esquema, "properties": props}
+
+
+_SOLO_RECTANGULO = (
+    " Este argumento recibe solo el RECTÁNGULO que envuelve la capa (o los cuatro números "
+    "oeste,sur,este,norte si el usuario los dio), no su forma: para una zona a N km/m de algo, pasa la "
+    "capa de su buffer (`ws_buffer`); lo que el servicio devuelva en las esquinas del rectángulo puede "
+    "quedar a más de esa distancia, así que no lo presentes como «a menos de N» sin comprobarlo contra "
+    "el buffer. El rectángulo de un `punto` no tiene área: no sirve como zona alrededor de él."
+)
 
 
 def _limitar(texto: str) -> str:
@@ -141,6 +192,37 @@ def _limitar(texto: str) -> str:
         return texto
     return (texto[:maximo] + f"…(RECORTADO: ves {maximo} de {len(texto)} caracteres; el resto NO lo has "
             "visto — no afirmes nada sobre él)")
+
+
+#: De cada entrada de `procedencia` (contrato rt/1) lo que el LLM necesita para citar y fechar el
+#: dato: de quién es, la cita, la licencia, cuándo se consultó y si vino completo. La consulta a la
+#: fuente, la caché, la huella o las transformaciones son detalle técnico: quedan en los hechos
+#: estructurados (`ToolOutcome.facts`, si la respuesta trae capa) para la UI, no en la observación.
+#: Acoplado a la forma de rt/1: un campo que el contrato añada a la entrada NO llega al LLM hasta
+#: sumarlo aquí (la `atribucion` va dentro de `cita`; los avisos de calidad, en `avisos` arriba).
+_PROCEDENCIA_PARA_EL_LLM = ("fuente_id", "entidad", "acto", "cita", "licencia", "servido_desde",
+                            "consultado_en", "datos_actualizados_en", "version_dataset", "completitud")
+
+
+def procedencia_breve(hechos: Any) -> Any:
+    """Los hechos con su `procedencia` reducida a lo esencial para el LLM (el resto, igual).
+
+    Navegador 2026-11-03: la procedencia de Terrnova (~3,6k caracteres: la consulta SoQL, la caché,
+    la huella…) entraba entera en la observación, se comía el tope y desplazaba los datos útiles.
+    """
+    if not (isinstance(hechos, dict) and hechos.get("contrato") == "rt/1"
+            and isinstance(hechos.get("procedencia"), list)):
+        return hechos  # otro servidor: su procedencia no tiene esta forma, va tal cual
+    breve = []
+    for p in hechos["procedencia"]:
+        if not isinstance(p, dict):
+            breve.append(p)
+            continue
+        e = {k: p[k] for k in _PROCEDENCIA_PARA_EL_LLM if p.get(k) not in (None, "", [], {})}
+        if isinstance(e.get("licencia"), dict):  # su URL no aporta: el SPDX la identifica
+            e["licencia"] = {k: v for k, v in e["licencia"].items() if k != "url" and v is not None}
+        breve.append(e)
+    return {**hechos, "procedencia": breve}
 
 
 def _id_por_nombre(valor: str, working: dict) -> str:
@@ -332,10 +414,20 @@ def _pista_de_lugar(valor: str) -> str:
             "la capa que deja (su id `ds_…` o su nombre). ")
 
 
-def _valor_de_capa(fc: dict, acepta: set, spec: Any) -> tuple[Any, str | None]:
+def _pista_de_nombre(valor: str) -> str:
+    """El hecho del lugar nombrado, salvo que el valor sea una referencia del mapa o del workspace."""
+    v = valor.strip()
+    return "" if v in _REFS_DEL_MAPA or v.startswith("ds_") else LUGAR_NOMBRADO + " "
+
+
+def _valor_de_capa(fc: dict, acepta: set, nombre: str, entradas: dict, args: dict) -> tuple[Any, str | None]:
     """Lo que recibe el servicio por una capa: una geometría, la capa entera o su bbox."""
+    spec = entradas.get(nombre)
     if "geojson_geometry" in acepta:
-        return _una_geometria(fc, list((spec or {}).get("types") or _TIPOS_GEOJSON))
+        from geo_copilot.platform.mcp.topes import una_geometria
+
+        tipos = list((spec or {}).get("types") or _TIPOS_GEOJSON)
+        return una_geometria(fc, tipos, nombre, entradas, args)
     if "geometry" in acepta:
         return fc, None
     if "bbox" in acepta:
@@ -376,9 +468,10 @@ async def _resolver_geo(est: EstadoTool, working: dict, args: dict) -> tuple[dic
         if fc is None:
             if acepta & {"geometry", "bbox", "layer_ref", "geojson_geometry"}:
                 return args, (f"`{valor}` no es una capa de esta sesión para el argumento `{nombre}`. "
-                              f"{_pista_de_lugar(valor)}Referencias válidas ahora: {_referencias_validas(working)}")
+                              f"{_pista_de_lugar(valor) or _pista_de_nombre(valor)}"
+                              f"Referencias válidas ahora: {_referencias_validas(working)}")
             continue
-        valor_geo, motivo = _valor_de_capa(fc, acepta, spec)
+        valor_geo, motivo = _valor_de_capa(fc, acepta, nombre, entradas, args)
         if motivo:
             return args, f"`{valor}` no sirve para `{nombre}`: {motivo}. No se ejecutó."
         if valor_geo is not None:

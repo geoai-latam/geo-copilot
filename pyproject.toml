@@ -56,7 +56,7 @@ dependencies = [
     "opentelemetry-instrumentation-httpx>=0.49b0",
     "opentelemetry-instrumentation-asyncpg>=0.49b0",
     "prometheus-client>=0.20",
-    "sentry-sdk>=2.14",
+    "sentry-sdk>=2.14,<3",  # 3.0 quita send_default_pii/include_local_variables: migrar con revisión de privacidad
     "sqlalchemy>=2.0,<3",
     "psycopg[binary]>=3.2,<4",
 
@@ -201,6 +201,7 @@ markers = [
     "integration: marks tests that exercise external services or full end-to-end flows",
     "postgis: integración SOLO contra la PostGIS de docker-compose.test.yml (determinista: sin LLM ni red). Es lo que corre el job de CI de integración.",
     "llm: marks tests that call a REAL LLM (cost). Critical agentic-judgment validation; run with -m llm.",
+    "terranova: en vivo contra Terrnova (servicio externo) con TERRANOVA_LLAVE; solo tools/list, sin gastar créditos. Va con integration (fuera del CI normal): pytest -m terranova --no-cov.",
     "agentic_bench: benchmark agéntico end-to-end (grafo real + LLM real + BD real). Corre con -m agentic_bench, idealmente dentro del contenedor app (sandbox POSIX). Ver tests/agentic_bench/README.md.",
 ]
 

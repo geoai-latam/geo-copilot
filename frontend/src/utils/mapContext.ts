@@ -56,6 +56,8 @@ export interface EstiloResumido {
   classification_field?: string | null
   class_breaks?: { label: string; color: string }[]
   fill_color?: string
+  /** Opacidad del relleno que fijó el agente o el usuario (0 = solo contorno); sin ella, la del mapa. */
+  fill_opacity?: number
   /** FH.6: el resto del diseño y lo que el usuario fijó a mano. */
   classification_method?: string | null
   num_classes?: number | null
@@ -108,6 +110,14 @@ export interface Alcance {
   etiqueta?: string
 }
 
+/** El color y la opacidad del relleno, si los fijó alguien (sin opacidad: la del mapa). */
+function rellenoDe(fill: { color?: string; opacity?: number } | undefined): Pick<EstiloResumido, 'fill_color' | 'fill_opacity'> {
+  return {
+    ...(fill?.color ? { fill_color: fill.color } : {}),
+    ...(typeof fill?.opacity === 'number' ? { fill_opacity: fill.opacity } : {}),
+  }
+}
+
 function estiloDe(l: MapLayer): EstiloResumido | undefined {
   const s = l.symbology
   if (!s) return undefined
@@ -116,7 +126,7 @@ function estiloDe(l: MapLayer): EstiloResumido | undefined {
     symbology_type: s.symbology_type,
     classification_field: s.classification_field ?? null,
     ...(clases.length ? { class_breaks: clases } : {}),
-    ...(s.fill?.color ? { fill_color: s.fill.color } : {}),
+    ...rellenoDe(s.fill),
     ...(s.classification_method ? { classification_method: s.classification_method } : {}),
     ...(s.num_classes || clases.length ? { num_classes: s.num_classes ?? clases.length } : {}),
     ...(s.color_scheme ? { color_scheme: s.color_scheme } : {}),

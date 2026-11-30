@@ -112,7 +112,9 @@ async def test_circuit_breaker_stops_runaway_loop():
         result = await agent_loop.run(graph, {"query": "loop"})
 
     assert "límite" in result["final_response"].lower()
-    assert graph.llm.call_count == 3        # exactamente max_tool_calls iteraciones
+    # max_tool_calls iteraciones + UNA para responder con lo consultado (aquí insiste en otra tool)
+    assert graph.llm.call_count == 4
+    assert [t["function"]["name"] for t in graph.llm.calls[-1]["tools"]] == ["answer"]
     assert result["decision_trace"][-1]["kind"] == "error"  # cierre por breaker
 
 

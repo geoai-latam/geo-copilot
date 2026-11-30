@@ -105,7 +105,7 @@ HITL_CHECKPOINTER=memory                # memory | postgres (solo para hitl_mode
 # === Orquestación / autonomía ===
 REACT_POLICY=hybrid                     # off | hybrid | always (ver 9.3)
 REACT_MODE=false                        # flag legado; true == always (tiene precedencia)
-REACT_MAX_TOOL_CALLS=8                  # circuit-breaker del bucle ReAct
+REACT_MAX_TOOL_CALLS=20                 # circuit-breaker del bucle ReAct
 REACT_MAX_REFLECTIONS=1                 # re-trabajos por auto-verificación composicional (0 = off)
 AUTONOMOUS_MODE=true
 MAX_RETRIES=2                           # reintentos por agente (auto-corrección)
@@ -125,6 +125,10 @@ SANDBOX_MEMORY_MB=2048                  # RLIMIT_AS del child (solo backend subp
 # === Servidores MCP (MCP Hub) ===
 MCP_SERVERS_PATH=config/mcp_servers.yaml      # YAML de servidores (archivo ausente = sin servidores)
 MCP_TOOLS_UMBRAL=25                           # por encima, el LLM busca tools con find_tools
+MCP_CATALOGO_MAX_CHARS=6000                   # nombres en el catálogo del prompt (cada servicio va siempre)
+MCP_PRESELECCION_K=8                          # herramientas distintas activas al empezar el turno
+MCP_FIND_TOOLS_LIMITE=6                       # candidatas de find_tools si el LLM no dice cuántas
+MCP_FIND_TOOLS_MAX=10                         # tope de candidatas de find_tools
 MCP_REFRESH_S=60                              # cada cuánto se revalida el catálogo de tools
 IMAGERY_MCP_API_KEY=<GENERA_LA_TUYA>          # Bearer del servidor `imagery`: el YAML lo referencia
                                               # como secret_ref: env:IMAGERY_MCP_API_KEY

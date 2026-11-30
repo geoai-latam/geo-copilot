@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import ast
 from collections.abc import Callable
-from decimal import ROUND_HALF_EVEN, Decimal, DivisionByZero, InvalidOperation, localcontext
+from decimal import ROUND_HALF_EVEN, Decimal, DecimalException, localcontext
 
 MAX_EXPRESION = 2000
 MAX_EXPONENTE = 12
@@ -46,7 +46,8 @@ def calcular(expresion: str) -> Decimal:
         ctx.prec = 40
         try:
             return _valor(arbol.body)
-        except (DivisionByZero, InvalidOperation, ZeroDivisionError, RecursionError) as exc:
+        # DecimalException: también Overflow (10**12 elevado una y otra vez), no solo InvalidOperation
+        except (DecimalException, ZeroDivisionError, RecursionError) as exc:
             raise ErrorDeCalculo(f"no se puede calcular: {type(exc).__name__}") from exc
 
 

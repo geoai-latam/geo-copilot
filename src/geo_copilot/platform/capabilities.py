@@ -39,7 +39,10 @@ _ANSWER_SCHEMA: dict[str, Any] = {
                 "text": {"type": "string", "description": (
                     "Respuesta final para el usuario, con los ENLACES AL MAPA de lo que nombres: "
                     "una capa → [[layer:<capa>|texto]]; un elemento concreto (un lote por su "
-                    "código…) → [[layer:<capa>?<campo>=<valor>|texto]] o [[layer:<capa>#<id>|texto]]."
+                    "código…) → [[layer:<capa>?<campo>=<valor>|texto]] o [[layer:<capa>#<id>|texto]]. "
+                    "Una cifra que ninguna herramienta devolvió tal cual (una suma, un total, una diferencia, "
+                    "un porcentaje o un promedio de las que sí devolvieron) sale de `calcular`, no de una "
+                    "cuenta de memoria."
                 )},
             },
             "required": ["text"],
@@ -108,6 +111,12 @@ class Capability:
     org_id: str | None = None
     #: MCP: su servidor está marcado `siempre_visible` (se ve aunque haya más tools que el umbral).
     siempre_visible: bool = False
+    #: MCP: la descripción de la herramienta tal como la publica su servidor, sin el prefijo del núcleo
+    #: ni el del servidor. Es la clave de equivalencia: la misma herramienta en varios servidores (el
+    #: DIVIPOLA en las 8 familias de Terrnova) tiene la misma, y el `blurb` («[srv] …») nunca coincide.
+    descripcion_cruda: str = ""
+    #: MCP: qué contiene su servidor, según su administrador (`description` del YAML).
+    servidor_descripcion: str = ""
 
     def tool_schema(self) -> dict[str, Any]:
         return {
@@ -192,6 +201,10 @@ def _answer_schema() -> dict[str, Any]:
     return copy.deepcopy(_ANSWER_SCHEMA)
 
 
+#: API pública (la usan el bucle y la respuesta al tope); `_answer_schema` se queda por compatibilidad.
+answer_schema = _answer_schema
+
+
 _REGISTRO = CapabilityRegistry()
 
 
@@ -204,9 +217,10 @@ def registry() -> CapabilityRegistry:
 # F6 — ejecutar una capacidad: permisos por rol y auditoría, en UN solo sitio
 # ---------------------------------------------------------------------------
 
-#: Rol mínimo para cada nivel de riesgo (S6.3). Un visor ve, consulta y trae datos; calcular
-#: (buffer, análisis…) o escribir en un sistema externo es de analista (y escribir, además,
-#: pasa por la aprobación HITL). Un riesgo desconocido exige administración.
+#: Rol mínimo para cada nivel de riesgo (S6.3). Un visor ve, consulta y trae datos; computar
+#: (riesgo `compute`: buffer, análisis…; no la aritmética de la herramienta `calcular`, que es `read`)
+#: o escribir en un sistema externo es de analista (y escribir, además, pasa por la aprobación HITL).
+#: Un riesgo desconocido exige administración.
 ROL_POR_RIESGO: dict[str, str] = {"read": "viewer", "external_egress": "viewer",
                                   "compute": "analyst", "write": "analyst"}
 

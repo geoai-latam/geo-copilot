@@ -186,8 +186,10 @@ async def test_el_hub_descarga_el_geoparquet_del_servidor_y_lo_materializa(servi
         assert len(args[2]["features"]) == 6000 and kw["crs"] == "EPSG:4326"
         assert out.delta["result_layer_ref"]["id"] == "ds_cccccccccccccccc"
     finally:
-        registry().unregister("archivos__archivos_query")
-        registry().unregister("archivos__archivos_list")
+        # todas las del servidor: una que se quedaba (archivos_estadisticas) entraba en las búsquedas de
+        # find_tools de otros tests
+        for c in [c for c in registry().all() if c.provider == "mcp:archivos"]:
+            registry().unregister(c.tool_name)
 
 
 def test_columnas_asterisco_son_todas_y_una_geometria_escrita_a_mano_se_dice(fuentes):

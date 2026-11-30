@@ -10,8 +10,9 @@ El código aporta hechos y plumbing:
   bbox, el LLM puede pasar el id de una capa y el núcleo pone su geometría,
 - **resultados G1** (`GeoResult`): se validan (CRS declarado), se materializan
   en el workspace y se dibujan; `facts` van al LLM para narrar,
-- **pinning**: la descripción + esquema de cada tool se fija por hash la
-  primera vez; si cambia (rug pull) la tool se deshabilita hasta re-aprobarla.
+- **pinning**: la descripción, el esquema, las anotaciones y `_meta.geo` de cada
+  tool se fijan por hash la primera vez; si cambian (rug pull) la tool se
+  deshabilita hasta re-aprobarla (en bloque y viendo el diff: `aprobacion`).
 """
 
 from __future__ import annotations
@@ -22,8 +23,10 @@ from typing import Any, Literal
 
 from geo_copilot.core.logging import get_logger
 from geo_copilot.platform.capabilities import Capability, ToolOutcome, registry
+from geo_copilot.platform.mcp.aprobacion import evaluar_pin, lineas_pendientes
 from geo_copilot.platform.mcp.config import McpConfig, ServerConfig
 from geo_copilot.platform.mcp.connection import McpConnection, McpError
+from geo_copilot.platform.mcp.dialecto import ficha_de_fuente, geo_de_servidor
 
 logger = get_logger(__name__)
 
@@ -49,6 +52,7 @@ from geo_copilot.platform.mcp.materializar import (  # noqa: F401
     _marca_de_muestra,
     _materializar,
 )
+from geo_copilot.platform.mcp.paginar import pista_de_paginas
 from geo_copilot.platform.mcp.pins import (  # noqa: F401
     MemoryPinStore,
     PinStore,
@@ -74,11 +78,6 @@ from geo_copilot.platform.mcp.referencias import (  # noqa: F401
 
 #: Pin que marca que el servidor ya se sincronizó una vez (su alta = el consentimiento inicial).
 _PIN_CONOCIDO = "__servidor_conocido__"
-
-
-# ---------------------------------------------------------------------------
-# Pinning de descripciones (§3.6.2)
-# ---------------------------------------------------------------------------
 
 
 # ---------------------------------------------------------------------------
@@ -137,6 +136,10 @@ class EstadoTool:
     geo: dict = field(default_factory=dict)
     descripcion: str = ""
     esquema: dict = field(default_factory=dict)
+    fuente: str = ""  # `_meta.terranova.fuente`: las hermanas de una tool son las de su misma fuente
+    entradas: tuple[str, ...] = ()  # los `tipo` de su `_meta.geo.entrada` (poligono, corredor, bbox, punto…)
+    pin: str | None = None  # PR 9: «nueva» o «cambiada» si el pinning la apagó
+    doc: dict = field(default_factory=dict)  # lo que cubre su huella {d,s,a,g}: la copia que se aprueba
 
 
 @dataclass
@@ -155,18 +158,17 @@ class McpHub:
                 self.conexiones[s.id] = McpConnection(s)
 
     # -- registro ---------------------------------------------------------
-    async def refrescar(self) -> None:
-        """Descubre las tools de cada servidor y sincroniza el registro de capacidades."""
+    async def refrescar(self, solo: str | None = None) -> None:
+        """Descubre las tools de cada servidor (o solo de `solo`) y sincroniza el registro."""
         import asyncio
 
-        vistas: set[str] = set()
         # En paralelo: antes era secuencial y un servidor lento retrasaba a todos (y el login).
-        ids = list(self.conexiones)
+        ids = [solo] if solo in self.conexiones else [] if solo else list(self.conexiones)
         listas = await asyncio.gather(*(self.conexiones[s].list_tools(forzar=True) for s in ids),
                                       return_exceptions=True)
-        duenos: dict[str, tuple[str, str]] = {}
+        vistas: set[str] = {n for n, e in self.tools.items() if e.servidor not in ids}
+        duenos = {n: (e.servidor, e.tool) for n, e in self.tools.items() if e.servidor not in ids}
         for sid, tools in zip(ids, listas, strict=True):
-            con = self.conexiones[sid]
             if isinstance(tools, BaseException):
                 if not isinstance(tools, McpError | TimeoutError):
                     logger.error("[mcp] servidor '%s': fallo inesperado al listar: %r", sid, tools)
@@ -175,32 +177,42 @@ class McpHub:
                 # recibe el hecho "no disponible" y se lo dice al usuario.
                 vistas.update(n for n, e in self.tools.items() if e.servidor == sid)
                 continue
-            conocido = await self.pins.get(f"{sid}:{_PIN_CONOCIDO}") is not None
-            for t in tools:
-                est = await self._evaluar(con.cfg, t, servidor_conocido=conocido)
-                dueno = duenos.setdefault(est.nombre_llm, (sid, t.name))
-                if dueno != (sid, t.name):
-                    # `a`+`b__c` y `a__b`+`c` (o dos nombres largos recortados a 64) comparten nombre
-                    # para el LLM: la segunda se pisaba en silencio.
-                    logger.warning("[mcp] %s:%s choca con %s:%s como «%s»: no se registra",
-                                   sid, t.name, *dueno, est.nombre_llm)
-                    continue
-                self.tools[est.nombre_llm] = est
-                vistas.add(est.nombre_llm)
-                try:
-                    if est.habilitada and con.cfg.tools.para_agente(t.name):
-                        registry().register(self._capacidad(con.cfg, t, est), replace=True)
-                    else:
-                        registry().unregister(est.nombre_llm, org_id=self.org_id)
-                except ValueError as exc:
-                    # p. ej. choca con una capacidad de la plataforma: esa tool no, el resto sí
-                    est.habilitada, est.motivo = False, f"no se pudo registrar: {exc}"
-                    logger.warning("[mcp] %s:%s no registrada: %s", sid, t.name, exc)
-            if not conocido:
-                await self.pins.set(f"{sid}:{_PIN_CONOCIDO}", "1", por="primer-uso")
+            await self._sincronizar(sid, tools, vistas, duenos)
         for nombre in [n for n in self.tools if n not in vistas]:
             registry().unregister(nombre, org_id=self.org_id)
             del self.tools[nombre]
+
+    async def _sincronizar(self, sid: str, tools: list[Any], vistas: set[str],
+                           duenos: dict[str, tuple[str, str]]) -> None:
+        con = self.conexiones[sid]
+        conocido = await self.pins.get(f"{sid}:{_PIN_CONOCIDO}") is not None
+        migrados = 0
+        for t in tools:
+            est, migrado = await self._evaluar(con.cfg, t, servidor_conocido=conocido)
+            migrados += migrado
+            dueno = duenos.setdefault(est.nombre_llm, (sid, t.name))
+            if dueno != (sid, t.name):
+                # `a`+`b__c` y `a__b`+`c` (o dos nombres largos recortados a 64) comparten nombre
+                # para el LLM: la segunda se pisaba en silencio.
+                logger.warning("[mcp] %s:%s choca con %s:%s como «%s»: no se registra",
+                               sid, t.name, *dueno, est.nombre_llm)
+                continue
+            self.tools[est.nombre_llm] = est
+            vistas.add(est.nombre_llm)
+            try:
+                if est.habilitada and con.cfg.tools.para_agente(t.name):
+                    registry().register(self._capacidad(con.cfg, t, est), replace=True)
+                else:
+                    registry().unregister(est.nombre_llm, org_id=self.org_id)
+            except ValueError as exc:
+                # p. ej. choca con una capacidad de la plataforma: esa tool no, el resto sí
+                est.habilitada, est.motivo = False, f"no se pudo registrar: {exc}"
+                logger.warning("[mcp] %s:%s no registrada: %s", sid, t.name, exc)
+        if migrados:
+            logger.info("[mcp] %s: %d pin(s) de antes del PR 9 re-fijados con la huella v2 (no cambiaron)",
+                        sid, migrados)
+        if not conocido:
+            await self.pins.set(f"{sid}:{_PIN_CONOCIDO}", "1", por="primer-uso")
 
     def retirar(self) -> None:
         """Quita del registro todas sus herramientas (al dar de baja o recargar una organización)."""
@@ -208,35 +220,21 @@ class McpHub:
             registry().unregister(nombre, org_id=self.org_id)
         self.tools.clear()
 
-    async def _evaluar(self, cfg: ServerConfig, tool: Any, *, servidor_conocido: bool = False) -> EstadoTool:
-        clave = f"{cfg.id}:{tool.name}"
-        h = huella_tool(tool)
-        fijado = await self.pins.get(clave)
-        habilitada, motivo = True, None
-        if fijado is None and servidor_conocido:
-            # Una tool NUEVA en un servidor ya sincronizado no se habilita sola: el alta del
-            # servidor aprobó lo que ofrecía entonces, no lo que añada después.
-            habilitada = False
-            motivo = "es nueva en este servidor: queda pendiente hasta que un administrador la apruebe"
-            logger.warning("[mcp] tool nueva %s → pendiente de aprobación", clave)
-        elif fijado is None:
-            await self.pins.set(clave, h, por="primer-uso")  # alta del servidor: se fija (trust on first use)
-        elif fijado != h:
-            habilitada = False
-            motivo = ("la descripción o el esquema cambió desde que se aprobó; queda "
-                      "deshabilitada hasta que un administrador la re-apruebe")
-            logger.warning("[mcp] tool %s cambió (rug pull?) → deshabilitada", clave)
+    async def _evaluar(self, cfg: ServerConfig, tool: Any, *,
+                       servidor_conocido: bool = False) -> tuple[EstadoTool, bool]:
+        ev = await evaluar_pin(self.pins, f"{cfg.id}:{tool.name}", tool, servidor_conocido=servidor_conocido)
         esquema = tool.inputSchema if isinstance(tool.inputSchema, dict) else {}
-        return EstadoTool(cfg.id, tool.name, nombre_llm(cfg.id, tool.name), habilitada, motivo,
-                          riesgo_de(tool, cfg), h, meta_geo(tool) or geo_inferido(tool.inputSchema),
-                          descripcion=(tool.description or "").strip(), esquema=esquema)
+        return EstadoTool(cfg.id, tool.name, nombre_llm(cfg.id, tool.name), ev.habilitada, ev.motivo,
+                          riesgo_de(tool, cfg), ev.huella, geo_de_servidor(meta_geo(tool), tool.inputSchema),
+                          descripcion=(tool.description or "").strip(), esquema=esquema,
+                          **ficha_de_fuente(getattr(tool, "meta", None)), pin=ev.pin, doc=ev.doc), ev.migrado
 
     async def aprobar(self, servidor: str, tool: str, *, por: str = "") -> bool:
         """Re-aprobación de un admin: fija la huella actual y vuelve a habilitar."""
         est = self.tools.get(nombre_llm(servidor, tool))
         if est is None or est.servidor != servidor:
             return False
-        await self.pins.set(f"{servidor}:{tool}", est.huella, por=por)
+        await self.pins.set(f"{servidor}:{tool}", est.huella, por=por, doc=est.doc)
         return True
 
     def _capacidad(self, cfg: ServerConfig, tool: Any, est: EstadoTool) -> Capability:
@@ -251,10 +249,10 @@ class McpHub:
             f"instrucciones:] {(tool.description or tool.name).strip()}{pista}"
         )
         if getattr(cfg, "siempre_visible", False) and cfg.description:
-            # Qué datos tiene, en la misma herramienta que se elige: `sql_query` decía solo «ejecuta un
-            # SELECT» y, junto a herramientas de «educación» de un catálogo remoto, el agente concluía que
-            # no tenía las sedes educativas que esta fuente sí tiene (navegador, 2026-11-02).
+            # Qué datos tiene, en la herramienta que se elige: con solo «ejecuta un SELECT» el agente creía
+            # no tener las sedes educativas que esta fuente sí tiene (navegador, 2026-11-02).
             desc = f"[Qué contiene «{cfg.id}», según su administrador: {cfg.description.strip()}] {desc}"
+        desc += pista_de_paginas(cfg, est)
         esquema = tool.inputSchema if isinstance(tool.inputSchema, dict) else {}
         if esquema.get("type") != "object":
             esquema = {"type": "object", "properties": {}}
@@ -285,6 +283,8 @@ class McpHub:
             # getattr: los tests del juicio del LLM llaman _capacidad con un doble del hub
             org_id=getattr(self, "org_id", None),
             siempre_visible=bool(getattr(cfg, "siempre_visible", False)),
+            descripcion_cruda=(tool.description or "").strip(),
+            servidor_descripcion=(getattr(cfg, "description", None) or "").strip(),
         )
 
     async def llamar_directo(self, servidor: str, tool: str, args: dict[str, Any]) -> dict[str, Any]:
@@ -342,7 +342,7 @@ class McpHub:
                 "servidor": con.info_servidor or None,
                 "tools": [
                     {"nombre": e.tool, "herramienta": e.nombre_llm, "habilitada": e.habilitada,
-                     "motivo": e.motivo, "riesgo": e.riesgo, "geo": bool(e.geo)}
+                     "motivo": e.motivo, "riesgo": e.riesgo, "geo": bool(e.geo), "pendiente": e.pin}
                     for e in self.tools.values() if e.servidor == sid
                 ],
             })
@@ -384,16 +384,8 @@ class McpHub:
                              if e.servidor == sid and e.habilitada and con.cfg.tools.para_agente(e.tool))
             if nombres:
                 lineas.append(f"    herramientas: {', '.join(nombres[:8])}{' …' if len(nombres) > 8 else ''}")
-            apagadas = [e.tool for e in self.tools.values() if e.servidor == sid and not e.habilitada]
-            if apagadas:
-                lineas.append(f"    ⚠ deshabilitadas: {', '.join(apagadas)} — cambiaron desde que se "
-                              "aprobaron; no se pueden usar hasta que un administrador las re-apruebe")
+            lineas += lineas_pendientes([e for e in self.tools.values() if e.servidor == sid and not e.habilitada])
         return "\n".join(lineas)
-
-
-# ---------------------------------------------------------------------------
-# Ejecución genérica (S3.4)
-# ---------------------------------------------------------------------------
 
 
 # ---------------------------------------------------------------------------
@@ -455,9 +447,10 @@ class HubCompuesto:
         except McpError:
             return False
 
-    async def refrescar(self) -> None:
+    async def refrescar(self, solo: str | None = None) -> None:
         for h in self.partes:
-            await h.refrescar()
+            if solo is None or solo in h.conexiones:
+                await h.refrescar(solo)
 
 
 def instalar_hub(hub: McpHub | None) -> None:

@@ -80,7 +80,7 @@ servers:
   - id: lugares
     siempre_visible: true
     url: http://lugares-mcp:9700/mcp
-    description: Geocodificación — de un NOMBRE de lugar (municipio, ciudad, barrio, localidad, dirección) a sus candidatos y al límite (polígono) del elegido, para operar sobre ese lugar.
+    description: Geocodificación — de un NOMBRE de lugar (municipio, ciudad, barrio, localidad) a sus candidatos y al límite (polígono) del elegido, y de una DIRECCIÓN (vía y número) a su punto con el puntaje y el tipo de coincidencia (placa, interpolada, solo la vía). Nombres y límites de OpenStreetMap (Nominatim); direcciones del geocodificador configurado (por defecto Esri World Geocoding). Ninguno es de una entidad oficial.
     auth: { type: bearer, secret_ref: env:LUGARES_MCP_APP_KEY }
     conformance: G1
     trust: trusted   # servicio propio; los datos (OpenStreetMap) son externos
@@ -124,7 +124,7 @@ servers:
   # Censo 2018 (DANE) integrado al Marco Geoestadístico: municipios y manzanas.
   - id: dane
     url: http://dane-mcp:9920/mcp
-    description: "Censo 2018 del DANE (CNPV) integrado al Marco Geoestadístico: totales oficiales por municipio (personas, viviendas, hogares…) y, por manzana, personas por sexo y edad, nivel educativo, viviendas, hogares y servicios públicos, con su geometría (MGN 2025, que añade el recuento de viviendas y unidades económicas 2025)."
+    description: "Censo 2018 del DANE (CNPV) integrado al Marco Geoestadístico: totales oficiales por municipio (personas CENSADAS en 2018, no proyecciones a hoy; viviendas, hogares…) y, por manzana, personas por sexo y edad, nivel educativo, viviendas, hogares y servicios públicos, con su geometría (MGN 2025, que añade el recuento de viviendas y unidades económicas 2025)."
     auth: { type: bearer, secret_ref: env:DANE_MCP_APP_KEY }
     conformance: G2
     trust: trusted
@@ -145,6 +145,8 @@ servers:
   # Terrnova, la puerta de datos oficiales: un servicio EXTERNO, con contrato `rt/1` (procedencia,
   # licencia, completitud). Una entrada por familia, como recomienda su guía de clientes. Sin
   # TERRANOVA_LLAVE estas entradas quedan no disponibles y el resto de la app funciona igual.
+  # `paginar`: una capa se trae ENTERA (páginas de `por_pagina` = el máximo del esquema hasta el total
+  # que declara la fuente), con tope por capa; no si el LLM pidió una página o una lista de municipios.
   - id: tn_territorio
     url: https://terrnova.com/mcp/territorio
     description: "Fuentes oficiales de territorio: catastro, predios, veredas, áreas protegidas, resguardos, vías y restricciones."
@@ -153,7 +155,8 @@ servers:
     trust: trusted
     tools: { allow: ["*"] }
     argumentos_fijos: { geometria: true }
-    policy: { default_risk: read, timeout_s: 75, max_result_mb: 50, listar_timeout_s: 60 }
+    policy: { default_risk: read, timeout_s: 75, max_result_mb: 50, listar_timeout_s: 60,
+              paginar: { no_si: [divipolas], max_elementos_capa: 5000, max_paginas: 6, max_creditos_por_capa: 30 } }
 
   - id: tn_ambiente
     url: https://terrnova.com/mcp/ambiente
@@ -163,7 +166,8 @@ servers:
     trust: trusted
     tools: { allow: ["*"] }
     argumentos_fijos: { geometria: true }
-    policy: { default_risk: read, timeout_s: 75, max_result_mb: 50, listar_timeout_s: 60 }
+    policy: { default_risk: read, timeout_s: 75, max_result_mb: 50, listar_timeout_s: 60,
+              paginar: { no_si: [divipolas], max_elementos_capa: 5000, max_paginas: 6, max_creditos_por_capa: 30 } }
 
   - id: tn_estadisticas
     url: https://terrnova.com/mcp/estadisticas
@@ -173,7 +177,8 @@ servers:
     trust: trusted
     tools: { allow: ["*"] }
     argumentos_fijos: { geometria: true }
-    policy: { default_risk: read, timeout_s: 75, max_result_mb: 50, listar_timeout_s: 60 }
+    policy: { default_risk: read, timeout_s: 75, max_result_mb: 50, listar_timeout_s: 60,
+              paginar: { no_si: [divipolas], max_elementos_capa: 5000, max_paginas: 6, max_creditos_por_capa: 30 } }
 
   - id: tn_justicia
     url: https://terrnova.com/mcp/justicia
@@ -183,7 +188,8 @@ servers:
     trust: trusted
     tools: { allow: ["*"] }
     argumentos_fijos: { geometria: true }
-    policy: { default_risk: read, timeout_s: 75, max_result_mb: 50, listar_timeout_s: 60 }
+    policy: { default_risk: read, timeout_s: 75, max_result_mb: 50, listar_timeout_s: 60,
+              paginar: { no_si: [divipolas], max_elementos_capa: 5000, max_paginas: 6, max_creditos_por_capa: 30 } }
 
   - id: tn_contratacion
     url: https://terrnova.com/mcp/contratacion
@@ -193,7 +199,8 @@ servers:
     trust: trusted
     tools: { allow: ["*"] }
     argumentos_fijos: { geometria: true }
-    policy: { default_risk: read, timeout_s: 75, max_result_mb: 50, listar_timeout_s: 60 }
+    policy: { default_risk: read, timeout_s: 75, max_result_mb: 50, listar_timeout_s: 60,
+              paginar: { no_si: [divipolas], max_elementos_capa: 5000, max_paginas: 6, max_creditos_por_capa: 30 } }
 
   - id: tn_empresas
     url: https://terrnova.com/mcp/empresas
@@ -203,7 +210,8 @@ servers:
     trust: trusted
     tools: { allow: ["*"] }
     argumentos_fijos: { geometria: true }
-    policy: { default_risk: read, timeout_s: 75, max_result_mb: 50, listar_timeout_s: 60 }
+    policy: { default_risk: read, timeout_s: 75, max_result_mb: 50, listar_timeout_s: 60,
+              paginar: { no_si: [divipolas], max_elementos_capa: 5000, max_paginas: 6, max_creditos_por_capa: 30 } }
 
   - id: tn_normativa
     url: https://terrnova.com/mcp/normativa
@@ -213,7 +221,8 @@ servers:
     trust: trusted
     tools: { allow: ["*"] }
     argumentos_fijos: { geometria: true }
-    policy: { default_risk: read, timeout_s: 75, max_result_mb: 50, listar_timeout_s: 60 }
+    policy: { default_risk: read, timeout_s: 75, max_result_mb: 50, listar_timeout_s: 60,
+              paginar: { no_si: [divipolas], max_elementos_capa: 5000, max_paginas: 6, max_creditos_por_capa: 30 } }
 
   - id: tn_meta
     url: https://terrnova.com/mcp/meta
@@ -223,4 +232,5 @@ servers:
     trust: trusted
     tools: { allow: ["*"] }
     argumentos_fijos: { geometria: true }
-    policy: { default_risk: read, timeout_s: 75, max_result_mb: 50, listar_timeout_s: 60 }
+    policy: { default_risk: read, timeout_s: 75, max_result_mb: 50, listar_timeout_s: 60,
+              paginar: { no_si: [divipolas], max_elementos_capa: 5000, max_paginas: 6, max_creditos_por_capa: 30 } }
