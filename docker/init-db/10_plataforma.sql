@@ -85,6 +85,9 @@ CREATE TABLE IF NOT EXISTS plataforma.pins (
 );
 ALTER TABLE plataforma.pins OWNER TO geo_plataforma_dueno;
 GRANT SELECT, INSERT, UPDATE, DELETE ON plataforma.pins TO geo_plataforma;
+-- PR 9 (pinning): copia de lo aprobado (descripción, esquema, anotaciones y _meta.geo) para
+-- mostrar qué cambió al re-aprobar. La lleva a las BD existentes la revisión 0003.
+ALTER TABLE plataforma.pins ADD COLUMN IF NOT EXISTS aprobado jsonb;
 
 -- ---------------------------------------------------------------------------
 -- Auditoría: solo añadir, encadenada por hash
