@@ -484,7 +484,45 @@ export interface McpServerStatus {
     motivo: string | null;
     riesgo: string;
     geo: boolean;
+    /** PR 9: «nueva» o «cambiada» si el pinning la apagó; null si está aprobada. */
+    pendiente?: 'nueva' | 'cambiada' | null;
   }[];
+}
+
+/** PR 9: un cambio de una herramienta respecto de lo aprobado. */
+export interface CambioTool {
+  parte: 'descripcion' | 'esquema' | 'anotaciones' | 'geo';
+  /** Ruta dentro de esa parte (p. ej. `properties.poligono.maxItems`); vacía = la parte entera. */
+  ruta: string;
+  tipo: 'añadido' | 'quitado' | 'cambiado';
+  antes: unknown;
+  ahora: unknown;
+  /** Cambia qué geometría del usuario sale hacia el servidor. */
+  geo: boolean;
+}
+
+/** PR 9: una herramienta pendiente por el pinning, con la huella que se aprueba si se aprueba. */
+export interface ToolPendiente {
+  tool: string;
+  herramienta: string;
+  tipo: 'nueva' | 'cambiada';
+  huella: string;
+  riesgo: string;
+  descripcion: string;
+  cambios: CambioTool[];
+  geo: boolean;
+  /** Pin de antes del PR 9: no hay copia de lo aprobado para comparar. */
+  sin_copia: boolean;
+  aprobada_por?: string | null;
+  aprobada_en?: string | null;
+}
+
+export interface CambiosServidor {
+  server: string;
+  nuevas: number;
+  cambiadas: number;
+  con_cambios_geo: number;
+  tools: ToolPendiente[];
 }
 
 /** F6 (S6.2): una conexión de la organización tal como se puede mostrar (nunca su credencial). */
@@ -524,6 +562,12 @@ export const mcpApi = {
       `/connections/${encodeURIComponent(server)}/tools/${encodeURIComponent(tool)}/approve`,
       { method: 'POST' },
     ),
+  /** PR 9: las herramientas de un servidor que el pinning apagó, con su diff (solo administración). */
+  changes: async (server: string): Promise<CambiosServidor> =>
+    request<CambiosServidor>(`/connections/${encodeURIComponent(server)}/changes`),
+  /** PR 9: aprueba en bloque las huellas VISTAS (409 si el servidor cambió entre ver y aprobar). */
+  approveAll: async (server: string, huellas: Record<string, string>): Promise<{ aprobadas: string[]; siguen_deshabilitadas: string[] }> =>
+    request(`/connections/${encodeURIComponent(server)}/approve`, { method: 'POST', body: JSON.stringify({ huellas }) }),
   tools: async (): Promise<{ tools: McpToolInfo[] }> =>
     request<{ tools: McpToolInfo[] }>('/connections/tools'),
   run: async (
