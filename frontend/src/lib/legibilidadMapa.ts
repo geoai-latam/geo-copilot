@@ -92,16 +92,37 @@ export function bandaDe(estilo: CapaDeEstilo): number {
 }
 
 /**
+ * Un raster que el usuario puso entre capas vectoriales parte el orden en tramos: las bandas
+ * (contornos sobre rellenos, puntos encima) solo reordenan DENTRO de cada tramo de capas
+ * vectoriales seguidas, y el raster queda donde lo puso el usuario (un NDVI subido encima de los
+ * lotes los tapa también en el mapa, no solo en el panel).
+ */
+function tramosEntreRasters(estilos: CapaDeEstilo[], idsDelStore: string[]): Map<string, number> {
+  const rasters = new Set(estilos.filter((e) => e.type === 'raster').map((e) => e.source))
+  const tramo = new Map<string, number>()
+  let t = 0
+  for (const id of idsDelStore) {
+    if (rasters.has(id)) {
+      tramo.set(id, ++t)
+      t++
+    } else tramo.set(id, t)
+  }
+  return tramo
+}
+
+/**
  * Los ids de las capas de estilo en el orden en que hay que subirlas al tope (`moveLayer` sin
  * beforeId), de abajo arriba. Solo las de capas del store y el dibujo en curso; el resto (mapa
  * base, ayudas del mapa) no se toca y queda debajo, como antes.
  */
 export function ordenDeDibujo(estilos: CapaDeEstilo[], idsDelStore: string[]): string[] {
   const posicion = new Map(idsDelStore.map((id, i) => [id, i]))
+  const tramo = tramosEntreRasters(estilos, idsDelStore)
   const propias = estilos
     .map((e, i) => ({ e, i, capa: posicion.get(e.source ?? '') }))
     .filter((x): x is { e: CapaDeEstilo; i: number; capa: number } => x.capa !== undefined)
-  propias.sort((a, b) => bandaDe(a.e) - bandaDe(b.e) || a.capa - b.capa || a.i - b.i)
+  propias.sort((a, b) => (tramo.get(a.e.source ?? '') ?? 0) - (tramo.get(b.e.source ?? '') ?? 0)
+    || bandaDe(a.e) - bandaDe(b.e) || a.capa - b.capa || a.i - b.i)
   const dibujo = estilos.filter((e) => e.id.startsWith('td-')).map((e) => e.id)
   return [...propias.map((x) => x.e.id), ...dibujo]
 }

@@ -106,6 +106,19 @@ describe('orden de dibujo', () => {
     expect(conRaster.indexOf('r-raster')).toBeGreaterThan(conRaster.indexOf('a-fill'))
   })
 
+  it('un raster subido encima tapa también los contornos y puntos de debajo; las bandas valen a cada lado', () => {
+    const mapa = [...estilos('a'), { id: 'pts-circle', type: 'circle', source: 'pts' },
+                  { id: 'r-raster', type: 'raster', source: 'r' }, ...estilos('b')]
+    const orden = ordenDeDibujo(mapa, ['a', 'pts', 'r', 'b'])
+    const r = orden.indexOf('r-raster')
+    for (const debajo of ['a-fill', 'a-line', 'pts-circle', 'a-sel-line']) expect(orden.indexOf(debajo)).toBeLessThan(r)
+    for (const encima of ['b-fill', 'b-line']) expect(orden.indexOf(encima)).toBeGreaterThan(r)
+    expect(orden.indexOf('a-line')).toBeGreaterThan(orden.indexOf('a-fill'))
+    // sin raster entre ellas, el contorno de abajo sigue sobre el relleno de arriba
+    const sin = ordenDeDibujo([...estilos('a'), ...estilos('b')], ['a', 'b'])
+    expect(sin.indexOf('a-line')).toBeGreaterThan(sin.indexOf('b-fill'))
+  })
+
   it('el mapa base y lo que no es del store no se mueven', () => {
     expect(ordenDeDibujo([{ id: 'basemap-layer', type: 'raster', source: 'basemap' }], [])).toEqual([])
   })
