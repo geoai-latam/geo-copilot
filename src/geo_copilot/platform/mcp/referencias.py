@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-_MAX_OBS = 3000  # caracteres de salida externa que ve el LLM por llamada (MCP_OBS_MAX_CHARS)
+_MAX_OBS = 6000  # caracteres de salida externa que ve el LLM por llamada (MCP_OBS_MAX_CHARS)
 _MAX_GEO_ENTRADA = 5000  # elementos de una capa enviada a un servicio (MCP_GEO_MAX_FEATURES)
 
 #: Qué va primero en un resultado, para el LLM y para el juez (los dos recortan por el final): lo que quedó

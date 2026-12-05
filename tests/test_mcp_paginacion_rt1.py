@@ -59,7 +59,8 @@ async def test_el_aviso_de_pagina_llega_al_llm_en_un_resultado_sin_capa():
     hub, cfg, est = _hub_y_est(_sobre(con_geo=False))
     out = await h.ejecutar_tool(hub, cfg, "t", est, {"session_id": "s"}, {"municipio_divipola": "25899"})
     assert out.success
-    assert "RECORTADO" in out.observation  # la página no cabe entera: el aviso tiene que ir antes del corte
+    # la página no cabe entera: se acortan las filas y se dice cuántas no vio; el aviso tiene que llegar
+    assert "NO viste" in out.observation and "RECORTADO" not in out.observation
     assert AVISO in out.observation
 
 
@@ -95,5 +96,5 @@ async def test_el_juez_ve_el_aviso_en_la_observacion_real_ya_recortada():
     # el camino real: el juez recibe la observación que armó ejecucion.py, ya ordenada y con su tope
     hub, cfg, est = _hub_y_est(_sobre(con_geo=False))
     out = await h.ejecutar_tool(hub, cfg, "t", est, {"session_id": "s"}, {"municipio_divipola": "25899"})
-    assert "RECORTADO" in out.observation
+    assert "NO viste" in out.observation
     assert AVISO in hechos_para_el_juez(out.observation, OBS_JUEZ)
