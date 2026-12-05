@@ -33,6 +33,8 @@ from geo_copilot.security.hitl_respuestas import HITLRespuestasMixin
 
 # Type for WebSocket notification callback
 NotificationCallback = Callable[[str, dict], Awaitable[None]]
+#: Cuánto se espera a que el renovador termine su ciclo antes de cancelarlo (último recurso).
+PARAR_RENOVADOR_S = 2.0
 #: (solicitud huérfana, respuesta del humano, pre-aprobación para su turno o None)
 Reanudador = Callable[["HITLRequest", "HITLResponse", "dict[str, Any] | None"], Awaitable[None]]
 
@@ -134,6 +136,7 @@ class HITLManager(HITLRespuestasMixin):
         self._pending_requests[request.id] = request
         self._callbacks[request.id] = asyncio.Event()
         renovador: asyncio.Task[None] | None = None
+        parar = asyncio.Event()
         reclamada = False
         respuesta: HITLResponse | None = None  # sin respuesta: «Detener» o un fallo (se cierra igual)
         # F7 (auditoría): TODO lo que sigue va dentro del try — si se cancela («Detener») o falla
@@ -143,7 +146,7 @@ class HITLManager(HITLRespuestasMixin):
             await almacen().guardar({**request.model_dump(mode="json"), "aviso": aviso},
                                     ttl_s=int(self.timeout) + MARGEN_S)
             await almacen().renovar(request.id)
-            renovador = asyncio.create_task(self._mantener_concesion(request.id))
+            renovador = asyncio.create_task(self._mantener_concesion(request.id, parar))
 
             logger.info(f"HITL request created: {request.id} - {title}")
             # F6 (S6.4): la solicitud queda en la auditoría a nombre de quien la originó
@@ -165,7 +168,7 @@ class HITLManager(HITLRespuestasMixin):
             respuesta = await self._expirar(request, reclamada, guardada)
             return respuesta
         finally:
-            await self._limpiar(request, renovador, reclamada)
+            await self._limpiar(request, renovador, parar, reclamada)
             await self._avisar_cierre(request, respuesta.status.value if respuesta else "cancelled")
 
     def _nueva_solicitud(self, action_type: HITLActionType, title: str, description: str,
@@ -282,7 +285,7 @@ class HITLManager(HITLRespuestasMixin):
         )
 
     async def _limpiar(self, request: HITLRequest, renovador: asyncio.Task[None] | None,
-                       reclamada: bool) -> None:
+                       parar: asyncio.Event, reclamada: bool) -> None:
         # Limpiar pending y callbacks. S8: NO popeamos ``_responses``
         # aquí — el handler REST/WS llama ``get_response`` DESPUÉS de
         # que este coroutine despierta, y popear provocaba una carrera
@@ -294,7 +297,14 @@ class HITLManager(HITLRespuestasMixin):
         self._pending_requests.pop(request.id, None)
         self._callbacks.pop(request.id, None)
         if renovador is not None:
-            renovador.cancel()
+            # Parar el renovador SIN cancelarlo a mitad de un comando de Redis: cancelado dentro de
+            # `renovar`, su SET de la concesión podía llegar DESPUÉS del DEL de `resolver` y la
+            # solicitud quedaba «esperada» CONCESION_S más (y el cliente, con un comando a medias).
+            # Se le avisa, termina su ciclo y sale; cancelarlo es solo el último recurso.
+            parar.set()
+            _, sigue = await asyncio.wait({renovador}, timeout=PARAR_RENOVADOR_S)
+            if sigue:
+                renovador.cancel()
         if not reclamada:
             try:
                 await almacen().resolver(request.id)
@@ -316,13 +326,20 @@ class HITLManager(HITLRespuestasMixin):
         except Exception:  # el aviso es cortesía para la UI: su fallo no cambia la decisión
             logger.warning(f"HITL {request.id}: no se pudo avisar del cierre a la sesión", exc_info=True)
 
-    async def _mantener_concesion(self, id_: str) -> None:
+    async def _mantener_concesion(self, id_: str, parar: asyncio.Event) -> None:
         """Renueva la concesión mientras se espera y, de paso, mira el almacén: la respuesta durable
-        (por si el aviso del bus se perdió) o la solicitud ya reclamada por otro (F7, auditoría)."""
+        (por si el aviso del bus se perdió) o la solicitud ya reclamada por otro (F7, auditoría).
+        Sale en cuanto `parar` se activa, nunca a mitad de un ciclo."""
         from geo_copilot.platform.estado.aprobaciones import RENOVAR_S, almacen
 
         while True:
-            await asyncio.sleep(RENOVAR_S)
+            try:
+                await asyncio.wait_for(parar.wait(), RENOVAR_S)
+                return  # la solicitud se cerró: no se renueva más
+            except TimeoutError:
+                pass
+            if parar.is_set():
+                return
             try:
                 await almacen().renovar(id_)
                 evento = self._callbacks.get(id_)
