@@ -31,6 +31,12 @@ class SQLAnalisisMixin:
         "ST_Crosses",
     ]
 
+    def _solo_comentarios(self, sql: str) -> bool:
+        """Sin sentencias no hay nada que optimizar: es la explicación del generador de por qué no
+        escribió SQL («la BD no tiene el valor del m²…»). Con el LIMIT pegado dejaba de parecerlo: el
+        validador lo rechazaba como «no se pudo parsear» y el agente perdía el motivo (demo 2026-12-05)."""
+        return not self._strip_comments(sql).strip().strip(";").strip()  # type: ignore[attr-defined]
+
     def optimize(self, sql: str) -> str:
         """
         Aplicar optimizaciones a una consulta SQL.
@@ -41,11 +47,7 @@ class SQLAnalisisMixin:
         Returns:
             SQL optimizado
         """
-        # Sin sentencias (solo comentarios) no hay nada que optimizar: es la explicación del generador
-        # de por qué no escribió SQL («la BD no tiene el valor del m²…»). Con el LIMIT pegado dejaba de
-        # parecerlo: el validador lo rechazaba como «no se pudo parsear» y el agente perdía el motivo
-        # (demo 2026-12-05, acto 1).
-        if not self._strip_comments(sql).strip().strip(";").strip():  # type: ignore[attr-defined]
+        if self._solo_comentarios(sql):
             return sql
 
         optimized = sql
