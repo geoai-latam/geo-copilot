@@ -224,7 +224,9 @@ def _division_que_lo_contiene(x: dict) -> str | None:
     description="El límite (polígono) de un lugar elegido de `lugares_buscar`, por su `ref` (p. ej. «R10687625»), "
                 "como capa en EPSG:4326, con su área. Con esa capa otras herramientas operan sobre el lugar "
                 "(NDVI, recortes, conteos). Si el lugar es solo un punto, devuelve el punto y lo dice. Fuente: "
-                "OpenStreetMap (Nominatim), cartografía colaborativa, no de una entidad oficial.",
+                "OpenStreetMap (Nominatim), cartografía colaborativa, no de una entidad oficial. El límite "
+                "oficial de un municipio o departamento de Colombia es el Marco Geoestadístico Nacional (MGN) "
+                "del DANE, que puede estar entre los servicios conectados (búscalo con find_tools).",
     annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True),
     meta=geo_meta(inputs={}, outputs=["feature_collection"], cost="low"),
     structured_output=True,
