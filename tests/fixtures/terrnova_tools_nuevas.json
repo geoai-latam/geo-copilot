@@ -1,0 +1,464 @@
+[
+ {
+  "familia": "territorio",
+  "name": "ideca_division_en_punto",
+  "inputSchema": {
+   "properties": {
+    "lon": {
+     "type": "number",
+     "minimum": -180,
+     "maximum": 180,
+     "description": "Longitud EPSG:4326"
+    },
+    "lat": {
+     "type": "number",
+     "minimum": -90,
+     "maximum": 90,
+     "description": "Latitud EPSG:4326"
+    },
+    "geometria": {
+     "type": "boolean",
+     "default": false,
+     "description": "true: el polígono o la línea completa de cada elemento en geo_result (puede pesar cientos de KB). Sin él, cada uno sale como su envolvente (bbox); los puntos salen completos."
+    },
+    "pagina": {
+     "type": "integer",
+     "minimum": 1,
+     "default": 1,
+     "description": "Página de `datos.elementos` (de 50 en 50, o de `por_pagina`). Si la lista pasa de lo que trae una consulta, las páginas siguen en la fuente hasta el total: recorriéndolas sale la capa entera, sin repetidos."
+    },
+    "por_pagina": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 1000,
+     "default": 50,
+     "description": "Elementos por página, hasta 1000: para bajar una capa entera (un visor, una app) en pocas llamadas."
+    }
+   },
+   "required": [
+    "lon",
+    "lat"
+   ],
+   "type": "object",
+   "additionalProperties": false
+  },
+  "_meta": {
+   "geo": {
+    "entrada": [
+     {
+      "argumentos": [
+       "lon",
+       "lat"
+      ],
+      "tipo": "punto",
+      "crs": "EPSG:4326",
+      "requerido": true
+     }
+    ],
+    "salida": true
+   }
+  },
+  "description": "Las divisiones oficiales de Bogotá que contienen un punto (`lon`/`lat`), una fila por división: localidad, unidad de planeamiento local (UPL, la del POT de 2021), unidad de planeamiento rural (UPR), sector catastral (el barrio catastral), área urbanística (la urbanización aprobada, si la hay), código postal, y corregimiento y centro poblado en lo rural. Cada una con su código, su nombre y el acto que la crea cuando la capa lo dice. Solo Bogotá. Sirve para ubicar un lote antes de pedir su norma o sus estadísticas por localidad o UPL. Sale de la copia de Terrnova del Mapa de Referencia de IDECA. Para el tratamiento y los usos del POT, sdp_tratamiento_urbanistico_en_punto y sdp_area_actividad_en_punto. (Fuente: IDECA, Mapa de Referencia; licencia: CC BY 4.0.)"
+ },
+ {
+  "familia": "territorio",
+  "name": "pot_documentos_municipio",
+  "inputSchema": {
+   "properties": {
+    "municipio_divipola": {
+     "type": "string",
+     "pattern": "^([0-9]{5}|[A-Za-zÁÉÍÓÚÜÑáéíóúüñ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ .,-]{0,99})$",
+     "description": "código DIVIPOLA del municipio (5 dígitos, con el cero inicial) o su nombre; si varios se llaman igual, con el departamento: “San Andrés, Santander” (ej. 25175)"
+    },
+    "pagina": {
+     "type": "integer",
+     "minimum": 1,
+     "default": 1,
+     "description": "Página de `datos.elementos` (de 50 en 50, o de `por_pagina`). Si la lista pasa de lo que trae una consulta, las páginas siguen en la fuente hasta el total: recorriéndolas sale la capa entera, sin repetidos."
+    },
+    "por_pagina": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 1000,
+     "default": 50,
+     "description": "Elementos por página, hasta 1000: para bajar una capa entera (un visor, una app) en pocas llamadas."
+    },
+    "divipolas": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "pattern": "^([0-9]{5}|[A-Za-zÁÉÍÓÚÜÑáéíóúüñ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ .,-]{0,99})$"
+     },
+     "minItems": 1,
+     "maxItems": 20,
+     "description": "En vez de `municipio_divipola`: hasta 20 municipios (código DIVIPOLA de 5 dígitos o nombre) en una sola llamada, para compararlos. Cobra los créditos de la herramienta por cada municipio. La respuesta trae `datos.por_municipio`, con el estado de cada uno: encontrado, no_encontrado (la fuente no tiene datos) o no_se_pudo (no respondió)."
+    }
+   },
+   "required": [],
+   "type": "object",
+   "additionalProperties": false
+  },
+  "_meta": {
+   "geo": {
+    "entrada": [
+     {
+      "argumentos": [
+       "municipio_divipola"
+      ],
+      "tipo": "divipola",
+      "requerido": false
+     },
+     {
+      "argumentos": [
+       "divipolas"
+      ],
+      "tipo": "divipola",
+      "lista": true,
+      "max_items": 20,
+      "requerido": false
+     }
+    ],
+    "salida": false
+   }
+  },
+  "description": "Actos del plan de ordenamiento territorial de un municipio (DIVIPOLA de 5 dígitos), según el inventario oficial del IGAC en Colombia OT (DocuVisor): acuerdos y decretos de adopción, revisión, modificación excepcional, planes parciales y ajustes para VIS y VIP, cada uno con su estado (VIGENTE o DEROGADO), su fecha, el plan al que pertenece y el enlace público cuando la alcaldía lo dio. Del más reciente al más antiguo. Arriba, el total y cuántos hay por estado y por trámite. Cubre los 1 049 municipios que han remitido actos al IGAC. Es el registro de los documentos, no su contenido: no dice qué norma rige en un punto ni sustituye el concepto de uso del suelo. Sale de la copia de Terrnova: la procedencia dice de cuándo es. (Fuente: IGAC, Colombia OT; licencia: dato público reutilizable.)"
+ },
+ {
+  "familia": "territorio",
+  "name": "sdp_estructura_ecologica_en_punto",
+  "inputSchema": {
+   "properties": {
+    "lon": {
+     "type": "number",
+     "minimum": -180,
+     "maximum": 180,
+     "description": "Longitud EPSG:4326"
+    },
+    "lat": {
+     "type": "number",
+     "minimum": -90,
+     "maximum": 90,
+     "description": "Latitud EPSG:4326"
+    },
+    "geometria": {
+     "type": "boolean",
+     "default": false,
+     "description": "true: el polígono o la línea completa de cada elemento en geo_result (puede pesar cientos de KB). Sin él, cada uno sale como su envolvente (bbox); los puntos salen completos."
+    },
+    "pagina": {
+     "type": "integer",
+     "minimum": 1,
+     "default": 1,
+     "description": "Página de `datos.elementos` (de 50 en 50, o de `por_pagina`). Si la lista pasa de lo que trae una consulta, las páginas siguen en la fuente hasta el total: recorriéndolas sale la capa entera, sin repetidos."
+    },
+    "por_pagina": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 1000,
+     "default": 50,
+     "description": "Elementos por página, hasta 1000: para bajar una capa entera (un visor, una app) en pocas llamadas."
+    }
+   },
+   "required": [
+    "lon",
+    "lat"
+   ],
+   "type": "object",
+   "additionalProperties": false
+  },
+  "_meta": {
+   "geo": {
+    "entrada": [
+     {
+      "argumentos": [
+       "lon",
+       "lat"
+      ],
+      "tipo": "punto",
+      "crs": "EPSG:4326",
+      "requerido": true
+     }
+    ],
+    "salida": true
+   }
+  },
+  "description": "Estructura ecológica principal del POT de Bogotá (Decreto 555 de 2021) en un punto: sistema hídrico (cuerpos de agua, rondas y zonas de manejo y preservación ambiental), sistema distrital de áreas protegidas (con los humedales), áreas protegidas del SINAP, páramo, parques urbanos y rurales y áreas de resiliencia climática, con su componente, categoría, elemento, nombre y el acto que lo declara. Es suelo de protección: limita o impide construir. Solo Bogotá. Sale de la copia de Terrnova. (Fuente: SDP Bogotá, POT Decreto 555 de 2021; licencia: CC BY 4.0.)"
+ },
+ {
+  "familia": "territorio",
+  "name": "sdp_patrimonio_en_punto",
+  "inputSchema": {
+   "properties": {
+    "lon": {
+     "type": "number",
+     "minimum": -180,
+     "maximum": 180,
+     "description": "Longitud EPSG:4326"
+    },
+    "lat": {
+     "type": "number",
+     "minimum": -90,
+     "maximum": 90,
+     "description": "Latitud EPSG:4326"
+    },
+    "geometria": {
+     "type": "boolean",
+     "default": false,
+     "description": "true: el polígono o la línea completa de cada elemento en geo_result (puede pesar cientos de KB). Sin él, cada uno sale como su envolvente (bbox); los puntos salen completos."
+    },
+    "pagina": {
+     "type": "integer",
+     "minimum": 1,
+     "default": 1,
+     "description": "Página de `datos.elementos` (de 50 en 50, o de `por_pagina`). Si la lista pasa de lo que trae una consulta, las páginas siguen en la fuente hasta el total: recorriéndolas sale la capa entera, sin repetidos."
+    },
+    "por_pagina": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 1000,
+     "default": 50,
+     "description": "Elementos por página, hasta 1000: para bajar una capa entera (un visor, una app) en pocas llamadas."
+    }
+   },
+   "required": [
+    "lon",
+    "lat"
+   ],
+   "type": "object",
+   "additionalProperties": false
+  },
+  "_meta": {
+   "geo": {
+    "entrada": [
+     {
+      "argumentos": [
+       "lon",
+       "lat"
+      ],
+      "tipo": "punto",
+      "crs": "EPSG:4326",
+      "requerido": true
+     }
+    ],
+    "salida": true
+   }
+  },
+  "description": "Patrimonio cultural del POT de Bogotá (Decreto 555 de 2021) en un punto: si el predio es bien de interés cultural (BIC) con su categoría de intervención (conservación monumental, integral o tipológica, restitución, reedificable) y su ficha, si está en un sector de interés urbanístico, en un plan especial de manejo y protección (PEMP) o en un área con potencial arqueológico. Un BIC no se puede demoler ni intervenir sin aprobación del IDPC o el Ministerio de Cultura. Solo Bogotá. Sale de la copia de Terrnova. (Fuente: SDP Bogotá, POT Decreto 555 de 2021; licencia: CC BY 4.0.)"
+ },
+ {
+  "familia": "territorio",
+  "name": "sdp_plan_parcial_en_punto",
+  "inputSchema": {
+   "properties": {
+    "lon": {
+     "type": "number",
+     "minimum": -180,
+     "maximum": 180,
+     "description": "Longitud EPSG:4326"
+    },
+    "lat": {
+     "type": "number",
+     "minimum": -90,
+     "maximum": 90,
+     "description": "Latitud EPSG:4326"
+    },
+    "geometria": {
+     "type": "boolean",
+     "default": false,
+     "description": "true: el polígono o la línea completa de cada elemento en geo_result (puede pesar cientos de KB). Sin él, cada uno sale como su envolvente (bbox); los puntos salen completos."
+    },
+    "pagina": {
+     "type": "integer",
+     "minimum": 1,
+     "default": 1,
+     "description": "Página de `datos.elementos` (de 50 en 50, o de `por_pagina`). Si la lista pasa de lo que trae una consulta, las páginas siguen en la fuente hasta el total: recorriéndolas sale la capa entera, sin repetidos."
+    },
+    "por_pagina": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 1000,
+     "default": 50,
+     "description": "Elementos por página, hasta 1000: para bajar una capa entera (un visor, una app) en pocas llamadas."
+    }
+   },
+   "required": [
+    "lon",
+    "lat"
+   ],
+   "type": "object",
+   "additionalProperties": false
+  },
+  "_meta": {
+   "geo": {
+    "entrada": [
+     {
+      "argumentos": [
+       "lon",
+       "lat"
+      ],
+      "tipo": "punto",
+      "crs": "EPSG:4326",
+      "requerido": true
+     }
+    ],
+    "salida": true
+   }
+  },
+  "description": "Planes parciales del POT de Bogotá (Decreto 555 de 2021) que contienen un punto: de desarrollo (suelo por urbanizar) o de renovación urbana, con su código, nombre, estado del trámite (adoptado, en formulación, en viabilidad, negado, desistido…), si la iniciativa es pública, privada o mixta, y el acto que lo adopta cuando ya lo hay. Un plan parcial adoptado fija la norma del área por encima del tratamiento general. Solo Bogotá. Sale de la copia de Terrnova. (Fuente: SDP Bogotá, POT Decreto 555 de 2021; licencia: CC BY 4.0.)"
+ },
+ {
+  "familia": "territorio",
+  "name": "sdp_suelo_proteccion_riesgo_en_punto",
+  "inputSchema": {
+   "properties": {
+    "lon": {
+     "type": "number",
+     "minimum": -180,
+     "maximum": 180,
+     "description": "Longitud EPSG:4326"
+    },
+    "lat": {
+     "type": "number",
+     "minimum": -90,
+     "maximum": 90,
+     "description": "Latitud EPSG:4326"
+    },
+    "geometria": {
+     "type": "boolean",
+     "default": false,
+     "description": "true: el polígono o la línea completa de cada elemento en geo_result (puede pesar cientos de KB). Sin él, cada uno sale como su envolvente (bbox); los puntos salen completos."
+    },
+    "pagina": {
+     "type": "integer",
+     "minimum": 1,
+     "default": 1,
+     "description": "Página de `datos.elementos` (de 50 en 50, o de `por_pagina`). Si la lista pasa de lo que trae una consulta, las páginas siguen en la fuente hasta el total: recorriéndolas sale la capa entera, sin repetidos."
+    },
+    "por_pagina": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 1000,
+     "default": 50,
+     "description": "Elementos por página, hasta 1000: para bajar una capa entera (un visor, una app) en pocas llamadas."
+    }
+   },
+   "required": [
+    "lon",
+    "lat"
+   ],
+   "type": "object",
+   "additionalProperties": false
+  },
+  "_meta": {
+   "geo": {
+    "entrada": [
+     {
+      "argumentos": [
+       "lon",
+       "lat"
+      ],
+      "tipo": "punto",
+      "crs": "EPSG:4326",
+      "requerido": true
+     }
+    ],
+    "salida": true
+   }
+  },
+  "description": "Suelo de protección por riesgo del POT de Bogotá (Decreto 555 de 2021) en un punto: áreas en alto riesgo no mitigable (por remoción en masa o inundación) que el POT saca del suelo edificable, con el concepto del IDIGER que lo sustenta, la localidad, el barrio y la dirección. En suelo de protección no se licencia construcción. Solo Bogotá. Sale de la copia de Terrnova. Para la amenaza (alta, media, baja), sdp_amenaza_movimiento_masa_en_punto y sdp_amenaza_inundacion_en_punto. (Fuente: SDP Bogotá, POT Decreto 555 de 2021; licencia: CC BY 4.0.)"
+ },
+ {
+  "familia": "territorio",
+  "name": "sdp_suelo_reserva_en_punto",
+  "inputSchema": {
+   "properties": {
+    "lon": {
+     "type": "number",
+     "minimum": -180,
+     "maximum": 180,
+     "description": "Longitud EPSG:4326"
+    },
+    "lat": {
+     "type": "number",
+     "minimum": -90,
+     "maximum": 90,
+     "description": "Latitud EPSG:4326"
+    },
+    "geometria": {
+     "type": "boolean",
+     "default": false,
+     "description": "true: el polígono o la línea completa de cada elemento en geo_result (puede pesar cientos de KB). Sin él, cada uno sale como su envolvente (bbox); los puntos salen completos."
+    },
+    "pagina": {
+     "type": "integer",
+     "minimum": 1,
+     "default": 1,
+     "description": "Página de `datos.elementos` (de 50 en 50, o de `por_pagina`). Si la lista pasa de lo que trae una consulta, las páginas siguen en la fuente hasta el total: recorriéndolas sale la capa entera, sin repetidos."
+    },
+    "por_pagina": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 1000,
+     "default": 50,
+     "description": "Elementos por página, hasta 1000: para bajar una capa entera (un visor, una app) en pocas llamadas."
+    }
+   },
+   "required": [
+    "lon",
+    "lat"
+   ],
+   "type": "object",
+   "additionalProperties": false
+  },
+  "_meta": {
+   "geo": {
+    "entrada": [
+     {
+      "argumentos": [
+       "lon",
+       "lat"
+      ],
+      "tipo": "punto",
+      "crs": "EPSG:4326",
+      "requerido": true
+     }
+    ],
+    "salida": true
+   }
+  },
+  "description": "Suelo de reserva del POT de Bogotá (Decreto 555 de 2021) en un punto: reservas para movilidad, espacio público, equipamientos y el sistema del cuidado, y la red vial arterial con su perfil, estado (existente, proyectada…), si la reserva es total o parcial, el ancho, el plazo y el proyecto. Un lote en reserva queda afectado: el Distrito puede adquirirlo y no se licencia lo que impida la obra. Solo Bogotá. Sale de la copia de Terrnova. (Fuente: SDP Bogotá, POT Decreto 555 de 2021; licencia: CC BY 4.0.)"
+ },
+ {
+  "familia": "territorio",
+  "name": "pot_vigencia_municipio",
+  "inputSchema": {
+   "properties": {
+    "municipio_divipola": {
+     "type": "string",
+     "pattern": "^([0-9]{5}|[A-Za-zÁÉÍÓÚÜÑáéíóúüñ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ .,-]{0,99})$",
+     "description": "Código DIVIPOLA de 5 dígitos (54001) o nombre del municipio"
+    }
+   },
+   "required": [
+    "municipio_divipola"
+   ],
+   "type": "object",
+   "additionalProperties": false
+  },
+  "_meta": {
+   "geo": {
+    "entrada": [
+     {
+      "argumentos": [
+       "municipio_divipola"
+      ],
+      "tipo": "divipola",
+      "requerido": true
+     }
+    ],
+    "salida": false
+   }
+  },
+  "description": "El plan de ordenamiento territorial de un municipio (DIVIPOLA): tipo (POT, PBOT o EOT), el acto de adopción o revisión vigente, su año y el fin de la vigencia de largo plazo, con de dónde sale cada dato. Junta tres fuentes oficiales: los actos que registra el IGAC en Colombia OT (1 049 municipios), la tabla nacional del IGAC (1 102, corte cercano a 2020) y, en Antioquia, el estado que anota la Gobernación. La vigencia es `declarada` cuando una fuente oficial escribe el año, `calculada` con la Ley 388 de 1997, art. 28 (tres periodos constitucionales completos después de la adopción) o `ambigua` si la adopción cae en el primer año de un periodo (se dan los dos años). Un plan con el largo plazo vencido sigue vigente mientras no se adopte otro. No dice qué norma rige en un punto ni sustituye el concepto de uso del suelo. Para la lista de actos, use pot_documentos_municipio. Tope de 20 s."
+ }
+]

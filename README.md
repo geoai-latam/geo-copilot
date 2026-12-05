@@ -267,7 +267,7 @@ que coexisten en el mismo grafo compilado. La política `react_policy` (default 
    activa). El LLM elige **nativamente** entre tools (`query_database`, `spatial_operation`,
    `analyze_layer`, `apply_symbology`, `search_external`, `select_service`,
    `load_external`, `answer` y las tools MCP `<servidor>__<tool>`) hasta cerrar con `answer` o hasta el **circuit breaker**
-   (`react_max_tool_calls`, default 8). Reusa los mismos nodos clásicos, así hereda HITL y
+   (`react_max_tool_calls`, default 20). Reusa los mismos nodos clásicos, así hereda HITL y
    auto-corrección.
 3. **Planner multi-paso** — cuando `hybrid` no aplica (p.ej. `hitl_mode=interrupt`). Genera un plan
    fijo que `step_router` ↔ `step_finalizer` ejecutan paso a paso **dentro** del grafo.

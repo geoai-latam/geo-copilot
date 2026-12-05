@@ -112,7 +112,9 @@ class GeometryType(str, Enum):
 class FillStyle(BaseModel):
     """Estilo de relleno para polígonos."""
     color: str = "#3388ff"
-    opacity: float = Field(default=0.6, ge=0, le=1)
+    #: None = la del mapa por defecto (baja cuando hay varias capas de polígonos visibles);
+    #: 0 = solo contorno.
+    opacity: float | None = Field(default=0.6, ge=0, le=1)
     pattern: str | None = None
 
 

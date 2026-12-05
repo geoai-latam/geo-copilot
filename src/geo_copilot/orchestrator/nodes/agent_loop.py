@@ -118,6 +118,8 @@ _OUTPUT_KEYS = (
     "geojson", "raw_data", "sql", "symbology", "layer_name",
     "external_geojson", "has_external_data", "empty_result_verdict",
     "data", "visualization", "analiticos", "map_commands", "python_code", "external_imagery", "imagery_previas",
+    # las capas vectoriales que el turno añadió antes de la activa (bucle_react.apartar_capa_previa)
+    "capas_previas",
     # FRT-04: la capa objetivo que la tool eligió por nombre, para que el cliente
     # re-estile ESA capa (el bucle ReAct no pasa por el router node que lo setea).
     "target_layer_id",
@@ -137,25 +139,31 @@ def _umbral_mcp() -> int:
     return valor if isinstance(valor, int) else 25
 
 
+def _ajuste_int(nombre: str, defecto: int) -> int:
+    """Un ajuste entero de settings (los dobles de los tests son MagicMock: su atributo no es int)."""
+    valor = getattr(get_settings(), nombre, defecto)
+    return valor if isinstance(valor, int) else defecto
+
+
 def _bloque_herramientas(graph: Any) -> str:
     """La lista del prompt: la misma selección que los schemas del primer paso (S3.7)."""
     from geo_copilot.platform.capabilities import _ANSWER_BLURB
-    from geo_copilot.platform.mcp.busqueda import catalogo, seleccion
+    from geo_copilot.platform.mcp.busqueda import CATALOGO_MAX, catalogo, seleccion
 
     umbral = _umbral_mcp()
     lineas = [f"- {c.tool_name}: {c.blurb}" for c in seleccion(graph, [], umbral)]
     bloque = "\n".join([*lineas, f"- {ANSWER_TOOL}: {_ANSWER_BLURB}"])
-    cat = catalogo(graph, [], umbral)
+    cat = catalogo(graph, [], umbral, tope=_ajuste_int("mcp_catalogo_max_chars", CATALOGO_MAX))
     return f"{bloque}\n\n{cat}" if cat else bloque
 
 
 def _esquemas_del_paso(graph: Any, working: dict) -> list[dict]:
-    from geo_copilot.platform.capabilities import _answer_schema
+    from geo_copilot.platform.capabilities import answer_schema
     from geo_copilot.platform.mcp.busqueda import ACTIVADAS, seleccion
 
     umbral = _umbral_mcp()
     caps = seleccion(graph, working.get(ACTIVADAS) or [], umbral)
-    return [c.tool_schema() for c in caps] + [_answer_schema()]
+    return [c.tool_schema() for c in caps] + [answer_schema()]
 
 
 def _conversacion_reciente(historial: list[dict] | None, query: str, *, turnos: int = 6) -> list[LLMMessage]:
@@ -191,9 +199,9 @@ async def run(graph: GeoAgentGraph, state: GraphState) -> dict:
     datos producidas. Idempotente respecto al estado de entrada (trabaja sobre
     una copia). El turno y sus pasos están en ``bucle_react.BucleReAct`` (F4).
     """
+    from geo_copilot.orchestrator.nodes import tope_turno
     from geo_copilot.orchestrator.nodes.bucle_react import BucleReAct
 
     bucle = await BucleReAct.preparar(graph, state)
-    while not bucle.breaker.tripped and await bucle.paso():
-        pass
+    await tope_turno.correr(bucle)  # pasos hasta `answer` o un tope; al tope, responde con lo consultado
     return bucle.cierre()
