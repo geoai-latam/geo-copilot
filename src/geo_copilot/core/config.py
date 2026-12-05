@@ -277,7 +277,7 @@ class Settings(ConfigAutonomia, ConfigPresentacion, BaseSettings):
     # código y cortaban en silencio; ahora se dicen (al LLM) y se ajustan por entorno — un modelo con
     # ventana grande puede ver más salida.
     mcp_obs_max_chars: int = Field(
-        default=3000, ge=500, le=200_000,
+        default=6000, ge=500, le=200_000,
         description="Caracteres de la salida de un servicio conectado que ve el LLM (el recorte se le dice)",
     )
     mcp_geo_max_features: int = Field(

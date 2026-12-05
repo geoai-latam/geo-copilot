@@ -25,7 +25,9 @@ def _sobre_largo() -> dict:
                              "licencia": {"spdx": "CC-BY-SA-4.0"}}]}
 
 
-def test_la_capa_vectorial_queda_dicha_en_el_mapa_aunque_los_hechos_pasen_del_tope():
+def test_la_capa_vectorial_queda_dicha_en_el_mapa_aunque_los_hechos_pasen_del_tope(monkeypatch):
+    for modulo in ("materializar", "referencias"):  # el tope con que se midió el caso
+        monkeypatch.setattr(f"geo_copilot.platform.mcp.{modulo}._max_obs", lambda: 3000)
     texto = _observacion(SimpleNamespace(id="tn_salud"), {"facts": _sobre_largo()}, [_CAPA], None,
                          {"geojson": None}, [])
     assert "RECORTADO" in texto  # el sobre no cabe entero…
