@@ -20,6 +20,13 @@
 #
 # Medido el 2026-10-04 sobre: catastro (BD interna, 933.473 lotes), equipamientos (BD demo del
 # MCP sql, 2.000 sedes), archivo predios_chapinero.parquet (22.387 lotes), Nominatim.
+#
+# Sedes educativas, DOS verdades (2026-12-05): la BD demo `equipamientos` es una muestra de 2.000 sedes
+# de Cundinamarca (Soacha 41); el directorio oficial del DANE (SISE) tiene 3.720 (Soacha 273). Con
+# Terrnova conectado, una pregunta genérica («¿cuántas sedes hay en Soacha?») tiene derecho a ir al
+# dato oficial: las v-sql-* nombran la base («en la base de datos de equipamientos») y las v-sise-*
+# preguntan por el dato oficial. `perfil: terrnova` = TERRANOVA_LLAVE en .env y los servidores tn_*
+# en config/mcp_servers.local.yaml.
 
 # ------------------------------------------------------------ BD interna: catastro (10)
 - id: v-cat-lotes-total
@@ -111,7 +118,7 @@
 - id: v-sql-sedes-sector
   perfil: connectors
   category: sql
-  query: "¿cuántas sedes educativas hay en Cundinamarca por sector?"
+  query: "¿cuántas sedes educativas hay en la base de datos de equipamientos, por sector?"
   medida: "SELECT sector, count(*) FROM educacion.sedes_educativas GROUP BY 1"
   expected:
     success: true
@@ -120,7 +127,7 @@
 - id: v-sql-sedes-total
   perfil: connectors
   category: sql
-  query: "¿cuántas sedes educativas hay en total en Cundinamarca?"
+  query: "¿cuántas sedes educativas hay en total en la base de datos de equipamientos?"
   medida: "SELECT count(*) FROM educacion.sedes_educativas"
   expected:
     success: true
@@ -129,7 +136,7 @@
 - id: v-sql-zipaquira-rurales
   perfil: connectors
   category: sql
-  query: "muéstrame en el mapa las sedes educativas rurales de Zipaquirá y dime cuántas son"
+  query: "muéstrame en el mapa las sedes educativas rurales de Zipaquirá que hay en la base de datos de equipamientos y dime cuántas son"
   medida: >-
     por atributo: nombre_mun ILIKE 'zipaquir%' AND zona = 'Rural' → 9 (el dato es ZIPAQUIRA, sin
     tilde); por el límite real del municipio (lugares-mcp R1356172, aoi) → 10: una sede registrada
@@ -141,7 +148,7 @@
 - id: v-sql-municipio-mas-sedes
   perfil: connectors
   category: sql
-  query: "¿qué municipio de Cundinamarca tiene más sedes educativas?"
+  query: "¿qué municipio tiene más sedes educativas en la base de datos de equipamientos?"
   medida: "SELECT nombre_mun, count(*) … ORDER BY 2 DESC LIMIT 1  -- YACOPI 104"
   expected:
     success: true
@@ -151,7 +158,7 @@
 - id: v-sql-zona
   perfil: connectors
   category: sql
-  query: "¿cuántas sedes educativas de Cundinamarca son urbanas y cuántas rurales?"
+  query: "¿cuántas de las sedes educativas de la base de datos de equipamientos son urbanas y cuántas rurales?"
   medida: "SELECT zona, count(*) … GROUP BY 1  -- Urbano 122, Rural 1878"
   expected:
     success: true
@@ -160,7 +167,7 @@
 - id: v-sql-soacha
   perfil: connectors
   category: sql
-  query: "¿cuántas sedes educativas hay en Soacha?"
+  query: "¿cuántas sedes educativas de Soacha hay en la base de datos de equipamientos?"
   medida: "nombre_mun ILIKE 'soacha'"
   expected:
     success: true
@@ -169,7 +176,7 @@
 - id: v-sql-no-oficiales-urbanas
   perfil: connectors
   category: sql
-  query: "¿cuántas sedes educativas no oficiales están en zona urbana?"
+  query: "¿cuántas sedes educativas no oficiales en zona urbana hay en la base de datos de equipamientos?"
   medida: "sector = 'NO OFICIAL' AND zona ILIKE 'urban%'"
   expected:
     success: true
@@ -178,11 +185,33 @@
 - id: v-sql-municipios
   perfil: connectors
   category: sql
-  query: "¿en cuántos municipios distintos hay sedes educativas?"
+  query: "¿en cuántos municipios distintos hay sedes educativas en la base de datos de equipamientos?"
   medida: "SELECT count(DISTINCT nombre_mun) FROM educacion.sedes_educativas"
   expected:
     success: true
     answer_numbers: [115]
+
+# ------------------------------------------------------------- sedes: dato oficial (DANE SISE)
+- id: v-sise-soacha
+  perfil: terrnova
+  category: oficial
+  query: "¿cuántas sedes educativas registra el DANE en Soacha y cuántas son rurales?"
+  medida: >-
+    SedesEducativasSISE FeatureServer (services.arcgis.com/ioNRSZMYYlx0PUaB), municipio 25754, medido
+    el 2026-12-05: 273 sedes, 260 urbanas y 13 rurales. Terrnova (dane_sedes_educativas_municipio) da
+    lo mismo.
+  expected:
+    success: true
+    answer_numbers: [273, 13]
+
+- id: v-sise-zipaquira-rurales
+  perfil: terrnova
+  category: oficial
+  query: "según el directorio oficial del DANE, ¿cuántas sedes educativas rurales tiene Zipaquirá?"
+  medida: "SISE, municipio 25899, zona RURAL → 23 (de 112: 89 urbanas), medido el 2026-12-05"
+  expected:
+    success: true
+    answer_numbers: [23]
 
 # ------------------------------------------------------------- MCP archivos (4)
 - id: v-arc-total-promedio
