@@ -71,7 +71,7 @@ async function turno(
     const n = await msgs.count()
     if (n > previas) {
       const t = (await msgs.last().textContent()) ?? ''
-      if (!t.includes('Procesando consulta')) return t
+      if ((await msgs.last().locator('.thinking').count()) === 0) return t
     }
     await page.waitForTimeout(1_000)
   }
