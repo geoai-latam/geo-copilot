@@ -127,3 +127,33 @@ def test_el_motivo_del_reloj_no_lleva_segundos_internos():
     with plazo_turno(4):
         motivo = sin_tiempo_para_otro_paso(1.0)
     assert motivo == "el turno se queda sin tiempo"
+
+
+@pytest.mark.asyncio
+async def test_la_espera_de_una_aprobacion_no_cuenta_como_lo_que_tarda_un_paso():
+    """Demo 2026-12-05, acto 3: un paso esperó ~3 min a que la persona eligiera una capa de ArcGIS; el
+    bucle supuso que el siguiente tardaría igual y cerró «sin tiempo» sin consultar los páramos. El
+    plazo ya reserva la espera humana (`compute_process_timeout`): lo que estima es el cómputo."""
+    from geo_copilot.orchestrator.nodes import tope_turno
+    from geo_copilot.platform import observabilidad
+
+    reloj = [0.0]
+
+    async def paso_con_aprobacion(*_a, **_k):
+        reloj[0] += 100.0  # el paso duró 100 s… todos esperando a la persona
+        observabilidad.registrar_espera_hitl(100.0)
+        return {"raw_data": [{}] * 3}
+
+    graph = _graph([
+        tool_call_response("query_database", {"request": "lotes"}, call_id="c1"),
+        tool_call_response("query_database", {"request": "vías"}, call_id="c2"),
+        tool_call_response("answer", {"text": "Hay 3 lotes y 3 vías."}, call_id="c3"),
+    ])
+    with patch(_GIS, new=AsyncMock(side_effect=paso_con_aprobacion)), \
+         patch.object(tope_turno, "time", SimpleNamespace(monotonic=lambda: reloj[0])), \
+         patch.object(agent_loop, "get_settings", return_value=_settings(max_calls=20)), \
+         observabilidad.contar_espera_humana(), plazo_turno(60):
+        result = await agent_loop.run(graph, {"query": "lotes y vías"})
+
+    assert graph.llm.call_count == 3  # los dos pasos y la respuesta: no se cortó tras el primero
+    assert result["final_response"] == "Hay 3 lotes y 3 vías."
