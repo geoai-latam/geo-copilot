@@ -177,3 +177,36 @@ def test_en_vivo_la_placa_de_esri(monkeypatch):
     c = srv.lugares_direccion("Calle 35 # 6-29, Bogotá", codigo_pais="CO")["facts"]["candidatos"][0]
     assert c["tipo_coincidencia"] == "PointAddress" and c["puntaje"] >= 90
     assert abs(c["lon"] + 74.0661) < 0.001 and abs(c["lat"] - 4.6221) < 0.001
+
+
+#: «Plaza de Bolívar, Manizales» en el World GeocodeServer (medido el 2026-12-05): dos candidatos con
+#: puntaje 100, la plaza (parque) y un «Tourist Attraction» a 2,5 km.
+PLAZA_MANIZALES = {"spatialReference": {"wkid": 4326, "latestWkid": 4326}, "candidates": [
+    {"address": "Plaza De Bolivar", "location": {"x": -75.49533, "y": 5.06403}, "score": 100,
+     "attributes": {"Match_addr": "Plaza De Bolivar", "Addr_type": "POI", "Type": "Tourist Attraction"}},
+    {"address": "Plaza De Bolívar", "location": {"x": -75.51744, "y": 5.06813}, "score": 100,
+     "attributes": {"Match_addr": "Plaza De Bolívar", "Addr_type": "POI", "Type": "Other Parks and Outdoors"}},
+]}
+
+
+def test_dos_lugares_empatados_y_lejos_se_dicen_con_su_categoria(geocodificador):
+    pedidos, respuesta = geocodificador
+    respuesta["json"] = PLAZA_MANIZALES
+    sc = srv.lugares_direccion("Plaza de Bolívar, Manizales", codigo_pais="co")
+    hechos = sc["facts"]
+    assert next(iter(hechos)) == "aviso"  # primero: el resultado llega recortado a quien lo juzga
+    assert "2 candidatos empatan" in hechos["aviso"] and "2.5 km" in hechos["aviso"]
+    assert [c["categoria"] for c in hechos["candidatos"]] == ["Tourist Attraction", "Other Parks and Outdoors"]
+    assert "Type" in pedidos[0][1]["outFields"]
+
+
+def test_sin_empate_no_hay_aviso(geocodificador):
+    _, respuesta = geocodificador
+    respuesta["json"] = CALLE_35
+    assert "aviso" not in srv.lugares_direccion("Calle 35 # 6-29, Bogotá", codigo_pais="co")["facts"]
+
+
+def test_empatados_en_el_mismo_sitio_no_son_ambiguos():
+    a = {"lon": -74.0, "lat": 4.6, "puntaje": 100}
+    assert direcciones.aviso_de_empate([a, {**a, "lon": -74.001}]) is None  # ~110 m: el mismo lugar
+    assert direcciones.aviso_de_empate([a, {**a, "puntaje": 90, "lon": -75.0}]) is None  # no empatan
