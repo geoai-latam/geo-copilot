@@ -127,11 +127,12 @@ class TestVerdadesTerranova:
 
 
 def test_verdades_marcan_el_perfil_de_compose_que_necesitan():
-    """v-sql-* necesita el MCP sql (perfil connectors) y v-hello-* el hello-geo (examples)."""
+    """v-sql-* necesita el MCP sql (perfil connectors), v-hello-* el hello-geo (examples) y v-sise-* el
+    dato oficial de Terrnova (terrnova: su llave y los servidores tn_* en mcp_servers.local.yaml)."""
     tareas = yaml.safe_load((_BENCH / "verdades.yaml").read_text(encoding="utf-8"))
+    prefijos = {"v-sql-": "connectors", "v-hello-": "examples", "v-sise-": "terrnova"}
     for t in tareas:
-        esperado = ("connectors" if t["id"].startswith("v-sql-")
-                    else "examples" if t["id"].startswith("v-hello-") else None)
+        esperado = next((perfil for prefijo, perfil in prefijos.items() if t["id"].startswith(prefijo)), None)
         assert t.get("perfil") == esperado, t["id"]
 
 
