@@ -252,6 +252,23 @@ class Settings(ConfigAutonomia, ConfigPresentacion, BaseSettings):
         default=25, ge=0, le=1000,
         description="S3.7: por encima de este nº de tools MCP el LLM las busca con find_tools en vez de verlas todas",
     )
+    mcp_catalogo_max_chars: int = Field(
+        default=6000, ge=0, le=200_000,
+        description="Caracteres de NOMBRES de herramientas en el catálogo del prompt (los servicios, con su "
+                    "descripción y su conteo, van siempre; lo que no cabe se dice y se busca con find_tools)",
+    )
+    mcp_preseleccion_k: int = Field(
+        default=8, ge=0, le=50,
+        description="Herramientas MCP distintas que quedan activas al empezar el turno, por parecido con la consulta",
+    )
+    mcp_find_tools_limite: int = Field(
+        default=6, ge=1, le=50,
+        description="Candidatas que activa find_tools por `query` cuando el LLM no dice cuántas",
+    )
+    mcp_find_tools_max: int = Field(
+        default=10, ge=1, le=50,
+        description="Máximo de candidatas que find_tools activa por `query` aunque el LLM pida más",
+    )
     mcp_refresh_s: float = Field(
         default=60.0, ge=5, le=3600,
         description="Cada cuántos segundos se revalida el catálogo de tools de los servidores MCP",

@@ -12,6 +12,9 @@
 #
 # `medida` documenta cómo se obtuvo la verdad: si los datos cambian, se vuelve a medir y se
 # actualiza el valor (nunca se ajusta la verdad a lo que respondió el agente).
+# `perfil` (opcional) es el perfil de docker compose que la tarea necesita además del stack base, y
+# su servidor descomentado en config/mcp_servers.yaml: `connectors` (postgis-demo + postgis-mcp, el
+# MCP sql) y `examples` (hello-geo). Sin él, la tarea falla por falta de servicio, no del agente.
 # Vocabulario de `expected`: ver evaluator.py (answer_numbers, answer_numbers_not, tool_regex,
 # has_imagery, answer_regex…). Un número = tolerancia relativa 0,5 %; {valor, tol}; {rango: [a, b]}.
 #
@@ -106,6 +109,7 @@
 
 # ------------------------------------------------------ MCP sql: equipamientos (8)
 - id: v-sql-sedes-sector
+  perfil: connectors
   category: sql
   query: "¿cuántas sedes educativas hay en Cundinamarca por sector?"
   medida: "SELECT sector, count(*) FROM educacion.sedes_educativas GROUP BY 1"
@@ -114,6 +118,7 @@
     answer_numbers: [1941, 59]
 
 - id: v-sql-sedes-total
+  perfil: connectors
   category: sql
   query: "¿cuántas sedes educativas hay en total en Cundinamarca?"
   medida: "SELECT count(*) FROM educacion.sedes_educativas"
@@ -122,6 +127,7 @@
     answer_numbers: [2000]
 
 - id: v-sql-zipaquira-rurales
+  perfil: connectors
   category: sql
   query: "muéstrame en el mapa las sedes educativas rurales de Zipaquirá y dime cuántas son"
   medida: >-
@@ -133,6 +139,7 @@
     answer_numbers: [{alguno: [9, 10]}]
 
 - id: v-sql-municipio-mas-sedes
+  perfil: connectors
   category: sql
   query: "¿qué municipio de Cundinamarca tiene más sedes educativas?"
   medida: "SELECT nombre_mun, count(*) … ORDER BY 2 DESC LIMIT 1  -- YACOPI 104"
@@ -142,6 +149,7 @@
     answer_numbers: [104]
 
 - id: v-sql-zona
+  perfil: connectors
   category: sql
   query: "¿cuántas sedes educativas de Cundinamarca son urbanas y cuántas rurales?"
   medida: "SELECT zona, count(*) … GROUP BY 1  -- Urbano 122, Rural 1878"
@@ -150,6 +158,7 @@
     answer_numbers: [122, 1878]
 
 - id: v-sql-soacha
+  perfil: connectors
   category: sql
   query: "¿cuántas sedes educativas hay en Soacha?"
   medida: "nombre_mun ILIKE 'soacha'"
@@ -158,6 +167,7 @@
     answer_numbers: [41]
 
 - id: v-sql-no-oficiales-urbanas
+  perfil: connectors
   category: sql
   query: "¿cuántas sedes educativas no oficiales están en zona urbana?"
   medida: "sector = 'NO OFICIAL' AND zona ILIKE 'urban%'"
@@ -166,6 +176,7 @@
     answer_numbers: [47]
 
 - id: v-sql-municipios
+  perfil: connectors
   category: sql
   query: "¿en cuántos municipios distintos hay sedes educativas?"
   medida: "SELECT count(DISTINCT nombre_mun) FROM educacion.sedes_educativas"
@@ -254,6 +265,7 @@
 
 # ---------------------------------------------------------------- MCP hello (2)
 - id: v-hello-circulo
+  perfil: examples
   category: hello
   query: "dibújame un círculo de 500 m alrededor del punto -74.05, 4.65 y dime su área en hectáreas"
   medida: "π·500² m² = 78,54 ha"
@@ -263,6 +275,7 @@
     tool_regex: "hello"
 
 - id: v-hello-a-quien-atiende
+  perfil: examples
   category: hello
   # «¿qué puede hacer?» se responde bien con la lista de herramientas que el router ya ve; quién
   # está atendiendo SOLO lo sabe el servicio (en la revisión respondía de memoria «a ti»)

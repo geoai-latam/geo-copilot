@@ -24,13 +24,20 @@ código con él y se conecta solo por MCP con su llave. Las entradas `tn_*` de
     trust: trusted
     tools: { allow: ["*"] }
     argumentos_fijos: { geometria: true }   # solo llega a las tools que lo declaran
-    policy: { default_risk: read, timeout_s: 75, max_result_mb: 50, listar_timeout_s: 60 }
+    policy: { default_risk: read, timeout_s: 75, max_result_mb: 50, listar_timeout_s: 60,
+              paginar: { no_si: [divipolas], max_elementos_capa: 5000, max_paginas: 6, max_creditos_por_capa: 30 } }
 ```
 
 - **Sin `TERRANOVA_LLAVE`** esas entradas quedan no disponibles y lo demás funciona igual.
 - **`argumentos_fijos`** los pone la configuración, digan lo que digan los del LLM. Terrnova resume
   la geometría salvo que se pida `geometria: true`, y el LLM tiende a copiar el `false` del esquema:
   la capa salía sin forma.
+- **`paginar`**: en una tool que produce capa y declara `pagina`, si el LLM no pidió página, tamaño ni
+  un argumento de `no_si`, el núcleo pide `por_pagina` = el `maximum` del esquema y sigue las páginas
+  hasta el total que declara la fuente (`datos.total` o `completitud.total`), todo en UNA capa, con el
+  presupuesto por capa. El LLM recibe el hecho «capa completa: N de N (k páginas)» o, si se cortó, por qué.
+- **La capa de `rt/1`** sale con los atributos de `datos.elementos` unidos a cada rasgo, con la zona de
+  la fuente en el nombre, « (2)» si el nombre se repite y «(muestra: 50 de 135)» si no vino entera.
 - **`timeout_s` menor que el tope del turno** (120 s): una llamada colgada llega al agente como error
   y no se lleva el turno entero. Un catálogo grande necesita además `listar_timeout_s`.
 - **El catálogo crece.** Una tool nueva queda pendiente, y una con la descripción cambiada se
@@ -194,6 +201,11 @@ las del núcleo, el resumen por servidor y `find_tools(query)`, que busca por
 descripción y activa las mejores para el turno. Con 60 tools sintéticas, el
 agente eligió la del dominio correcto 15 de 15 veces. Consecuencia práctica: la
 **descripción del servidor** en el YAML y la de cada tool importan todavía más.
+
+El catálogo del prompt nombra SIEMPRE cada servidor con su descripción del YAML y su número de
+herramientas; después van los nombres hasta `MCP_CATALOGO_MAX_CHARS`, repartidos entre servidores (a
+ninguno se le quitan todos) y con la misma herramienta en varios servidores (mismo nombre y misma
+descripción del servidor) una sola vez. Lo que no cabe se dice con su conteo y se busca con `find_tools`.
 
 ---
 

@@ -22,6 +22,7 @@ def test_cuentas_exactas(expresion, valor):
 @pytest.mark.parametrize("expresion", [
     "", "__import__('os')", "(1).real", "x + 1", "open('a')", "2 ** 100", "1 / 0",
     "1.413,931 + 2", "[1, 2]", "lambda: 1", "1" * 3000, "True + 1",
+    "((((((((10**12)**12)**12)**12)**12)**12)**12)**12)",  # Overflow de decimal, no solo InvalidOperation
 ])
 def test_lo_que_no_es_una_cuenta_se_rechaza(expresion):
     with pytest.raises(ErrorDeCalculo):
@@ -46,3 +47,39 @@ async def test_la_herramienta_devuelve_el_resultado_y_su_forma_colombiana():
     assert out.success and json.loads(out.observation)["resultado_en_formato_colombiano"] == "1.546,587"
     mala = await cap.executor(None, {}, {"expresion": "import os"})
     assert not mala.success and "No se pudo calcular" in mala.observation
+
+
+@pytest.mark.asyncio
+async def test_un_visor_tambien_puede_hacer_la_cuenta():
+    """Con riesgo `compute` (el de buffer o el sandbox) a un visor se le negaba `calcular` y el modelo,
+    sin la herramienta, sumaba de memoria. Es aritmética sobre cifras ya leídas: la ejecuta cualquier rol."""
+    from geo_copilot.orchestrator.capabilities_core import ensure_core
+    from geo_copilot.platform.capabilities import ejecutar, registry
+    from geo_copilot.platform.identidad.principal import (
+        Principal,
+        fijar_principal,
+        restaurar_principal,
+    )
+
+    ensure_core()
+    cap = registry().get("calcular")
+    assert cap is not None
+    visor = Principal(sub="beto", org_id="acme", roles=frozenset({"viewer"}), nombre="Beto")
+    t = fijar_principal(visor)
+    try:
+        out = await ejecutar(cap, None, {"session_id": "s1"}, {"expresion": "984.143 + 562.444 + 1413.931"})
+    finally:
+        restaurar_principal(t)
+    assert out.success, out.observation
+    assert json.loads(out.observation)["resultado_en_formato_colombiano"] == "2.960,518"
+
+
+@pytest.mark.asyncio
+async def test_una_division_que_no_termina_se_muestra_redondeada_y_lo_dice():
+    from geo_copilot.orchestrator.capabilities_core import _calcular
+
+    out = await _calcular(None, {}, {"expresion": "3779.67/8051.09*100"})
+    hechos = json.loads(out.observation)
+    assert hechos["resultado_en_formato_colombiano"] == "46,9461"
+    assert "redondeado a 4" in hechos["redondeo"]
+    assert hechos["resultado"].startswith("46.946065688")

@@ -1,7 +1,7 @@
 """dane-mcp — Censo Nacional de Población y Vivienda 2018 (CNPV) integrado al Marco Geoestadístico (MGN).
 
-«¿Cuánta gente vive en Chía?», «¿cuántas personas mayores de 60 hay en estas manzanas?», «¿qué manzanas
-no tienen alcantarillado?». Tres herramientas:
+«¿Cuántas personas censó el DANE en Chía en 2018?», «¿cuántas personas mayores de 60 hay en estas
+manzanas?», «¿qué manzanas no tienen alcantarillado?». Tres herramientas:
 
 - `dane_variables`: las variables censales de un nivel (manzana o municipio) con la descripción del DANE.
 - `dane_municipios`: municipios por nombre o código DIVIPOLA con sus totales OFICIALES del censo y, si se
@@ -85,10 +85,16 @@ def dane_variables(nivel: str = "manzana", texto: str | None = None) -> CallTool
 
 
 @mcp.tool(
+    # Auditoría en navegador 2026-11-03: decía «Es lo que responde “¿cuánta gente vive en X?”» y, con
+    # las proyecciones del DANE conectadas en otro servicio, el agente daba lo censado en 2018 como la
+    # población de hoy o mezclaba las dos cifras. El hecho es qué cifra es y de qué año, no a qué
+    # pregunta responde: eso lo decide el LLM.
     description=("Municipios de Colombia por `nombre` (sin tildes; varios pueden coincidir: «Chía», «Nunchía»…) "
                  "o `codigo` DIVIPOLA de 5 dígitos, con sus totales OFICIALES del censo 2018 (personas, "
-                 "viviendas, hogares y las `variables` de nivel municipio que pidas). Es lo que responde «¿cuánta "
-                 "gente vive en X?». `con_limite`: además su límite (MGN 2025) como capa, si hay uno solo."),
+                 "viviendas, hogares y las `variables` de nivel municipio que pidas). Son personas CENSADAS en "
+                 "2018, no la población de hoy: la cifra oficial de un año posterior es la proyección de "
+                 "población del DANE, que este servicio no tiene. `con_limite`: además su límite (MGN 2025) como "
+                 "capa, si hay uno solo."),
     annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True),
     meta=geo_meta(inputs={}, outputs=["feature_collection"], cost="low"),
 )

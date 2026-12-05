@@ -92,6 +92,8 @@ export interface MapLayer {
 export interface OrigenCapa {
   capability: string;
   arguments?: Record<string, unknown>;
+  /** Fuente y licencia que declaró quien sirvió la capa (OpenStreetMap no es el límite oficial del DANE). */
+  source_version?: string | null;
 }
 
 /** Punto que el usuario marcó en el mapa: el «aquí» de sus preguntas. */

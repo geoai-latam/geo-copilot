@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Any, Literal, cast
 
 from geo_copilot.core.logging import get_logger
+from geo_copilot.orchestrator.entradas_visibles import con_entradas_visibles
 from geo_copilot.platform.capabilities import ToolOutcome
 
 logger = get_logger("geo_copilot.orchestrator.capabilities_espaciales")
@@ -61,15 +62,22 @@ async def _agregar_medida(graph: Any, working: dict, args: dict) -> ToolOutcome:
     return await _ejecutar(working, args, lambda s, ws: ops.agregar_medida(s, ws, ds, medida))
 
 
+#: Hecho del estilo de un buffer: sale con el relleno por defecto del mapa (tapa lo de debajo si es grande).
+_SOLO_CONTORNO = ("la capa nueva sale con el relleno por defecto del mapa, que tapa en parte lo que queda "
+                  "debajo; si es una zona de consulta, apply_symbology puede pintarla solo con su contorno "
+                  "(relleno 0)")
+
+
 async def _buffer(graph: Any, working: dict, args: dict) -> ToolOutcome:
     from geo_copilot.platform.workspace import ops
 
     ds = await _ce()._resolver(args.get("dataset"), working)
     if ds is None:
         return _falta(str(args.get("dataset")))
-    return await _ejecutar(working, args, lambda s, ws: ops.buffer(
+    out = await _ejecutar(working, args, lambda s, ws: ops.buffer(
         s, ws, ds, float(args.get("meters") or 0), disolver=bool(args.get("dissolve")),
     ))
+    return con_entradas_visibles(out, working, [(args.get("dataset"), ds)], extra=_SOLO_CONTORNO)
 
 
 async def _simplificar(graph: Any, working: dict, args: dict) -> ToolOutcome:
@@ -89,9 +97,10 @@ async def _overlay(graph: Any, working: dict, args: dict) -> ToolOutcome:
     a, b = await _ce()._resolver(args.get("dataset_a"), working), await _ce()._resolver(args.get("dataset_b"), working)
     if a is None or b is None:
         return _falta(str(args.get("dataset_a") if a is None else args.get("dataset_b")))
-    return await _ejecutar(working, args, entradas=(a, b), operar=lambda s, ws: ops.overlay(
+    out = await _ejecutar(working, args, entradas=(a, b), operar=lambda s, ws: ops.overlay(
         s, ws, a, b, modo=args.get("mode") or "intersection",
     ))
+    return con_entradas_visibles(out, working, [(args.get("dataset_a"), a), (args.get("dataset_b"), b)])
 
 
 async def _join(graph: Any, working: dict, args: dict) -> ToolOutcome:

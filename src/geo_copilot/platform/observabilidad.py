@@ -211,6 +211,9 @@ try:
     LLM_REINTENTOS = Counter("geo_llm_reintentos", "Reintentos tras un 429 del proveedor", ["modelo"])
     MCP_ERRORES = Counter("geo_mcp_errores", "Fallos al hablar con un servidor MCP", ["servidor", "tipo"])
     HITL = Counter("geo_hitl", "Decisiones de aprobación humana", ["estado"])
+    # Revisión 2026-11-29: los juicios de `verificador_hechos` fallan abiertos; sin contarlos, un filtro
+    # del proveedor que los bloquee los apagaba en silencio (solo quedaba un `warning`).
+    JUICIO_FALLOS = Counter("geo_juicio_fallos", "Juicios de verificación que no se pudieron hacer", ["juicio"])
     # F7 (auditoría): lo que una aprobación esperó a la persona; `geo_turno_segundos` ya no lo cuenta.
     HITL_ESPERA_S = Histogram("geo_hitl_espera_segundos", "Espera de una decisión humana (HITL)",
                               buckets=(1, 5, 10, 30, 60, 120, 300, 600))
@@ -320,6 +323,11 @@ def registrar_turno(segundos: float, ok: bool) -> None:
 def registrar_mcp_error(servidor: str, tipo: str) -> None:
     if _METRICAS:
         MCP_ERRORES.labels(servidor, tipo).inc()
+
+
+def registrar_juicio_fallo(juicio: str) -> None:
+    if _METRICAS:
+        JUICIO_FALLOS.labels(juicio).inc()
 
 
 def registrar_hitl(estado: str) -> None:

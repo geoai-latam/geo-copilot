@@ -31,7 +31,8 @@ export function ComoSeHizo({ capa }: { capa: MapLayer }) {
     return (
       <div className="como-se-hizo" data-testid="como-se-hizo">
         {capa.origen
-          ? <Paso titulo={nombreCapacidad(capa.origen.capability)} args={argumentos(capa.origen.arguments, [])} />
+          ? <Paso titulo={nombreCapacidad(capa.origen.capability)} args={argumentos(capa.origen.arguments, [])}
+                  fuente={capa.origen.source_version} />
           : <p className="como-nada">Esta capa no trae registro de cómo se obtuvo.</p>}
       </div>
     )
