@@ -1,0 +1,2835 @@
+{
+ "origen": "tools/list de https://terrnova.com/mcp/ambiente, 2026-11-29 02:57 (antes) y 12:41 (ahora), sin outputSchema (no entra en la huella)",
+ "cambiadas": [
+  "ant_consejos_comunitarios_en_poligono",
+  "ant_resguardos_en_poligono",
+  "ant_zonas_reserva_campesina_en_poligono",
+  "car_pomca_en_poligono",
+  "car_pomca_rio_sumapaz_en_poligono",
+  "car_ronda_hidrica_en_poligono",
+  "gfw_alertas_deforestacion_en_poligono",
+  "hansen_perdida_arborea_en_poligono",
+  "pnn_areas_protegidas_en_poligono"
+ ],
+ "iguales": [
+  "ant_consejos_comunitarios_en_punto",
+  "ant_consejos_comunitarios_en_zona",
+  "ant_consejos_comunitarios_municipio"
+ ],
+ "antes": [
+  {
+   "_meta": {
+    "terranova": {
+     "familia": "ambiente",
+     "version": 1,
+     "creditos": 20,
+     "fuente": "ant.consejos_comunitarios"
+    },
+    "geo": {
+     "entrada": [
+      {
+       "argumentos": [
+        "poligono"
+       ],
+       "tipo": "poligono",
+       "crs": "EPSG:4326",
+       "max_vertices": 500,
+       "max_lado_grados": 1,
+       "requerido": false
+      },
+      {
+       "argumentos": [
+        "corredor"
+       ],
+       "tipo": "corredor",
+       "crs": "EPSG:4326",
+       "ancho": "ancho_m",
+       "requerido": false
+      }
+     ],
+     "salida": true
+    },
+    "fastmcp": {
+     "tags": [
+      "ambiente"
+     ]
+    }
+   },
+   "annotations": {
+    "idempotentHint": true,
+    "openWorldHint": true,
+    "readOnlyHint": true
+   },
+   "description": "Consejos comunitarios titulados por la ANT (territorios colectivos de comunidades negras, Ley 70 de 1993) que tocan un polígono (GeoJSON Polygon en EPSG:4326, hasta 500 vértices y 1 grado de lado), como un lote o una finca: nombre, departamento y municipio (código DIVIPOLA y su nombre en `*_significado`), último acto administrativo, área según los actos y las hectáreas del territorio que caen dentro del polígono (area_ha_en_poligono), del que más cubre al que menos. Tocar es compartir aunque sea un borde. El cruce usa el polígono completo, como lo publica la ANT, y con `geometria` sale entero; van de a 20 por página. Solo títulos formalizados; las solicitudes en trámite no están. Sale de la copia de Terrnova: la procedencia dice de cuándo es. (Fuente: ANT; licencia: CC BY-SA 4.0.) Para una vía, una línea de transmisión o un ducto: en lugar de `poligono`, `corredor` (GeoJSON LineString) y `ancho_m`, el ancho TOTAL en metros (la mitad a cada lado; “a 500 m de la línea” es 1000).",
+   "inputSchema": {
+    "properties": {
+     "poligono": {
+      "type": "object",
+      "properties": {
+       "type": {
+        "const": "Polygon"
+       },
+       "coordinates": {
+        "type": "array",
+        "minItems": 1,
+        "description": "el borde y, si los hay, los huecos; cada anillo cierra",
+        "items": {
+         "type": "array",
+         "minItems": 4,
+         "maxItems": 500,
+         "items": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+           "type": "number"
+          },
+          "description": "[lon, lat]"
+         }
+        }
+       }
+      },
+      "required": [
+       "type",
+       "coordinates"
+      ],
+      "description": "GeoJSON Polygon en EPSG:4326 (lon, lat): hasta 500 vértices en total y 1° de lado; con área y sin lados que se crucen. Pasar los topes da `zona_demasiado_grande`; un polígono sin área o que se cruza, `parametro_invalido` con el motivo.",
+      "x-terrnova-max-vertices": 500,
+      "x-terrnova-max-lado-grados": 1
+     },
+     "geometria": {
+      "type": "boolean",
+      "default": false,
+      "description": "true: el polígono o la línea completa de cada elemento en geo_result (puede pesar cientos de KB). Sin él, cada uno sale como su envolvente (bbox); los puntos salen completos."
+     },
+     "pagina": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 1,
+      "description": "Página de `datos.elementos` (de 50 en 50, o de `por_pagina`). Si la lista pasa de lo que trae una consulta, las páginas siguen en la fuente hasta el total: recorriéndolas sale la capa entera, sin repetidos."
+     },
+     "por_pagina": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000,
+      "default": 50,
+      "description": "Elementos por página, hasta 1000: para bajar una capa entera (un visor, una app) en pocas llamadas."
+     },
+     "corredor": {
+      "type": "object",
+      "properties": {
+       "type": {
+        "const": "LineString"
+       },
+       "coordinates": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 500,
+        "items": {
+         "type": "array",
+         "minItems": 2,
+         "maxItems": 2,
+         "items": {
+          "type": "number"
+         },
+         "description": "[lon, lat]"
+        }
+       }
+      },
+      "required": [
+       "type",
+       "coordinates"
+      ],
+      "description": "En lugar de `poligono`: el eje de una vía, una línea de transmisión o un ducto, como GeoJSON LineString en EPSG:4326 (lon, lat), de 2 a 500 vértices. Va con `ancho_m`. Se consulta el polígono del corredor, que debe caber en 1° de lado.",
+      "x-terrnova-max-vertices": 500,
+      "x-terrnova-max-lado-grados": 1.0
+     },
+     "ancho_m": {
+      "type": "number",
+      "minimum": 1.0,
+      "maximum": 10000.0,
+      "description": "Con `corredor`: el ancho TOTAL del corredor en metros, centrado en la línea (la mitad a cada lado). “A 500 m de la línea” es 1000."
+     }
+    },
+    "required": [],
+    "type": "object",
+    "additionalProperties": false
+   },
+   "name": "ant_consejos_comunitarios_en_poligono",
+   "title": "¿Este lote cae en un territorio colectivo de comunidades negras (consejo comunitario titulado)?"
+  },
+  {
+   "_meta": {
+    "terranova": {
+     "familia": "ambiente",
+     "version": 1,
+     "creditos": 20,
+     "fuente": "ant.resguardos_indigenas"
+    },
+    "geo": {
+     "entrada": [
+      {
+       "argumentos": [
+        "poligono"
+       ],
+       "tipo": "poligono",
+       "crs": "EPSG:4326",
+       "max_vertices": 500,
+       "max_lado_grados": 1,
+       "requerido": false
+      },
+      {
+       "argumentos": [
+        "corredor"
+       ],
+       "tipo": "corredor",
+       "crs": "EPSG:4326",
+       "ancho": "ancho_m",
+       "requerido": false
+      }
+     ],
+     "salida": true
+    },
+    "fastmcp": {
+     "tags": [
+      "ambiente"
+     ]
+    }
+   },
+   "annotations": {
+    "idempotentHint": true,
+    "openWorldHint": true,
+    "readOnlyHint": true
+   },
+   "description": "Resguardos indígenas formalizados por la ANT que tocan un polígono (GeoJSON Polygon en EPSG:4326, hasta 500 vértices y 1 grado de lado), como un lote o una finca: nombre, pueblo, departamento y municipio (código DIVIPOLA y su nombre en `*_significado`), último acto administrativo, área según los actos y las hectáreas del resguardo que caen dentro del polígono (area_ha_en_poligono), del que más cubre al que menos. Tocar es compartir aunque sea un borde. El cruce usa el polígono completo del resguardo, como lo publica la ANT, y con `geometria` sale entero; van de a 20 por página. Solo los 989 resguardos que publica la ANT: un “no encontrado” no descarta un territorio indígena. Sale de la copia de Terrnova: la procedencia dice de cuándo es. (Fuente: ANT; licencia: CC BY-SA 4.0.) Para una vía, una línea de transmisión o un ducto: en lugar de `poligono`, `corredor` (GeoJSON LineString) y `ancho_m`, el ancho TOTAL en metros (la mitad a cada lado; “a 500 m de la línea” es 1000).",
+   "inputSchema": {
+    "properties": {
+     "poligono": {
+      "type": "object",
+      "properties": {
+       "type": {
+        "const": "Polygon"
+       },
+       "coordinates": {
+        "type": "array",
+        "minItems": 1,
+        "description": "el borde y, si los hay, los huecos; cada anillo cierra",
+        "items": {
+         "type": "array",
+         "minItems": 4,
+         "maxItems": 500,
+         "items": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+           "type": "number"
+          },
+          "description": "[lon, lat]"
+         }
+        }
+       }
+      },
+      "required": [
+       "type",
+       "coordinates"
+      ],
+      "description": "GeoJSON Polygon en EPSG:4326 (lon, lat): hasta 500 vértices en total y 1° de lado; con área y sin lados que se crucen. Pasar los topes da `zona_demasiado_grande`; un polígono sin área o que se cruza, `parametro_invalido` con el motivo.",
+      "x-terrnova-max-vertices": 500,
+      "x-terrnova-max-lado-grados": 1
+     },
+     "geometria": {
+      "type": "boolean",
+      "default": false,
+      "description": "true: el polígono o la línea completa de cada elemento en geo_result (puede pesar cientos de KB). Sin él, cada uno sale como su envolvente (bbox); los puntos salen completos."
+     },
+     "pagina": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 1,
+      "description": "Página de `datos.elementos` (de 50 en 50, o de `por_pagina`). Si la lista pasa de lo que trae una consulta, las páginas siguen en la fuente hasta el total: recorriéndolas sale la capa entera, sin repetidos."
+     },
+     "por_pagina": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000,
+      "default": 50,
+      "description": "Elementos por página, hasta 1000: para bajar una capa entera (un visor, una app) en pocas llamadas."
+     },
+     "corredor": {
+      "type": "object",
+      "properties": {
+       "type": {
+        "const": "LineString"
+       },
+       "coordinates": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 500,
+        "items": {
+         "type": "array",
+         "minItems": 2,
+         "maxItems": 2,
+         "items": {
+          "type": "number"
+         },
+         "description": "[lon, lat]"
+        }
+       }
+      },
+      "required": [
+       "type",
+       "coordinates"
+      ],
+      "description": "En lugar de `poligono`: el eje de una vía, una línea de transmisión o un ducto, como GeoJSON LineString en EPSG:4326 (lon, lat), de 2 a 500 vértices. Va con `ancho_m`. Se consulta el polígono del corredor, que debe caber en 1° de lado.",
+      "x-terrnova-max-vertices": 500,
+      "x-terrnova-max-lado-grados": 1.0
+     },
+     "ancho_m": {
+      "type": "number",
+      "minimum": 1.0,
+      "maximum": 10000.0,
+      "description": "Con `corredor`: el ancho TOTAL del corredor en metros, centrado en la línea (la mitad a cada lado). “A 500 m de la línea” es 1000."
+     }
+    },
+    "required": [],
+    "type": "object",
+    "additionalProperties": false
+   },
+   "name": "ant_resguardos_en_poligono",
+   "title": "¿Este lote cae en un resguardo indígena formalizado?"
+  },
+  {
+   "_meta": {
+    "terranova": {
+     "familia": "ambiente",
+     "version": 1,
+     "creditos": 20,
+     "fuente": "ant.zonas_reserva_campesina"
+    },
+    "geo": {
+     "entrada": [
+      {
+       "argumentos": [
+        "poligono"
+       ],
+       "tipo": "poligono",
+       "crs": "EPSG:4326",
+       "max_vertices": 500,
+       "max_lado_grados": 1,
+       "requerido": false
+      },
+      {
+       "argumentos": [
+        "corredor"
+       ],
+       "tipo": "corredor",
+       "crs": "EPSG:4326",
+       "ancho": "ancho_m",
+       "requerido": false
+      }
+     ],
+     "salida": true
+    },
+    "fastmcp": {
+     "tags": [
+      "ambiente"
+     ]
+    }
+   },
+   "annotations": {
+    "idempotentHint": true,
+    "openWorldHint": true,
+    "readOnlyHint": true
+   },
+   "description": "Zonas de reserva campesina constituidas que tocan un polígono (GeoJSON Polygon en EPSG:4326, hasta 500 vértices y 1 grado de lado), como un lote o una finca: nombre, departamento, municipios, acto y fecha de constitución, área de la zona y las hectáreas de la zona que caen dentro del polígono (area_ha_en_poligono), de la que más cubre a la que menos. Tocar es compartir aunque sea un borde. El cruce usa el polígono completo, como lo publica la ANT, y con `geometria` sale entero; van de a 20 por página. Solo las 30 zonas ya constituidas; las que están en trámite no están. Sale de la copia de Terrnova: la procedencia dice de cuándo es. (Fuente: ANT; licencia: CC BY-SA 4.0.) Para una vía, una línea de transmisión o un ducto: en lugar de `poligono`, `corredor` (GeoJSON LineString) y `ancho_m`, el ancho TOTAL en metros (la mitad a cada lado; “a 500 m de la línea” es 1000).",
+   "inputSchema": {
+    "properties": {
+     "poligono": {
+      "type": "object",
+      "properties": {
+       "type": {
+        "const": "Polygon"
+       },
+       "coordinates": {
+        "type": "array",
+        "minItems": 1,
+        "description": "el borde y, si los hay, los huecos; cada anillo cierra",
+        "items": {
+         "type": "array",
+         "minItems": 4,
+         "maxItems": 500,
+         "items": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+           "type": "number"
+          },
+          "description": "[lon, lat]"
+         }
+        }
+       }
+      },
+      "required": [
+       "type",
+       "coordinates"
+      ],
+      "description": "GeoJSON Polygon en EPSG:4326 (lon, lat): hasta 500 vértices en total y 1° de lado; con área y sin lados que se crucen. Pasar los topes da `zona_demasiado_grande`; un polígono sin área o que se cruza, `parametro_invalido` con el motivo.",
+      "x-terrnova-max-vertices": 500,
+      "x-terrnova-max-lado-grados": 1
+     },
+     "geometria": {
+      "type": "boolean",
+      "default": false,
+      "description": "true: el polígono o la línea completa de cada elemento en geo_result (puede pesar cientos de KB). Sin él, cada uno sale como su envolvente (bbox); los puntos salen completos."
+     },
+     "pagina": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 1,
+      "description": "Página de `datos.elementos` (de 50 en 50, o de `por_pagina`). Si la lista pasa de lo que trae una consulta, las páginas siguen en la fuente hasta el total: recorriéndolas sale la capa entera, sin repetidos."
+     },
+     "por_pagina": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000,
+      "default": 50,
+      "description": "Elementos por página, hasta 1000: para bajar una capa entera (un visor, una app) en pocas llamadas."
+     },
+     "corredor": {
+      "type": "object",
+      "properties": {
+       "type": {
+        "const": "LineString"
+       },
+       "coordinates": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 500,
+        "items": {
+         "type": "array",
+         "minItems": 2,
+         "maxItems": 2,
+         "items": {
+          "type": "number"
+         },
+         "description": "[lon, lat]"
+        }
+       }
+      },
+      "required": [
+       "type",
+       "coordinates"
+      ],
+      "description": "En lugar de `poligono`: el eje de una vía, una línea de transmisión o un ducto, como GeoJSON LineString en EPSG:4326 (lon, lat), de 2 a 500 vértices. Va con `ancho_m`. Se consulta el polígono del corredor, que debe caber en 1° de lado.",
+      "x-terrnova-max-vertices": 500,
+      "x-terrnova-max-lado-grados": 1.0
+     },
+     "ancho_m": {
+      "type": "number",
+      "minimum": 1.0,
+      "maximum": 10000.0,
+      "description": "Con `corredor`: el ancho TOTAL del corredor en metros, centrado en la línea (la mitad a cada lado). “A 500 m de la línea” es 1000."
+     }
+    },
+    "required": [],
+    "type": "object",
+    "additionalProperties": false
+   },
+   "name": "ant_zonas_reserva_campesina_en_poligono",
+   "title": "¿Este lote cae en una zona de reserva campesina constituida?"
+  },
+  {
+   "_meta": {
+    "terranova": {
+     "familia": "ambiente",
+     "version": 1,
+     "creditos": 20,
+     "fuente": "car.pomca_zonificacion_copia"
+    },
+    "geo": {
+     "entrada": [
+      {
+       "argumentos": [
+        "poligono"
+       ],
+       "tipo": "poligono",
+       "crs": "EPSG:4326",
+       "max_vertices": 500,
+       "max_lado_grados": 1,
+       "requerido": false
+      },
+      {
+       "argumentos": [
+        "corredor"
+       ],
+       "tipo": "corredor",
+       "crs": "EPSG:4326",
+       "ancho": "ancho_m",
+       "requerido": false
+      }
+     ],
+     "salida": true
+    },
+    "fastmcp": {
+     "tags": [
+      "ambiente"
+     ]
+    }
+   },
+   "annotations": {
+    "idempotentHint": true,
+    "openWorldHint": true,
+    "readOnlyHint": true
+   },
+   "description": "Zonificación ambiental de los Planes de Ordenación y Manejo de Cuenca (POMCA) de la CAR dentro de un polígono (GeoJSON Polygon en EPSG:4326, hasta 500 vértices y 1 grado de lado), en nueve cuencas: río Bogotá, Carare-Minero, Garagoa, río Negro, Alto Suárez, Medio y Bajo Suárez, río Seco y otros directos al Magdalena, Guavio y Guayuriba. Cada zona que toca el polígono trae su cuenca, la categoría de ordenación (conservación y protección ambiental, o uso múltiple), la zona y la subzona de uso y manejo con su sigla, y las hectáreas que caen dentro (area_ha), de la más grande a la más pequeña, con el polígono de la zona simplificado a ~55 m para verla en un mapa. El resultado suma las hectáreas por subzona, por categoría y en total. Es determinante ambiental del ordenamiento municipal. Sale de la copia de Terrnova, con la geometría completa de la CAR. Para la cuenca del río Sumapaz, car_pomca_rio_sumapaz_en_poligono; para un punto, car_pomca_en_punto. (Fuente: CAR Cundinamarca; licencia: CC BY 4.0.) Para una vía, una línea de transmisión o un ducto: en lugar de `poligono`, `corredor` (GeoJSON LineString) y `ancho_m`, el ancho TOTAL en metros (la mitad a cada lado; “a 500 m de la línea” es 1000).",
+   "inputSchema": {
+    "properties": {
+     "poligono": {
+      "type": "object",
+      "properties": {
+       "type": {
+        "const": "Polygon"
+       },
+       "coordinates": {
+        "type": "array",
+        "minItems": 1,
+        "description": "el borde y, si los hay, los huecos; cada anillo cierra",
+        "items": {
+         "type": "array",
+         "minItems": 4,
+         "maxItems": 500,
+         "items": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+           "type": "number"
+          },
+          "description": "[lon, lat]"
+         }
+        }
+       }
+      },
+      "required": [
+       "type",
+       "coordinates"
+      ],
+      "description": "GeoJSON Polygon en EPSG:4326 (lon, lat): hasta 500 vértices en total y 1° de lado; con área y sin lados que se crucen. Pasar los topes da `zona_demasiado_grande`; un polígono sin área o que se cruza, `parametro_invalido` con el motivo.",
+      "x-terrnova-max-vertices": 500,
+      "x-terrnova-max-lado-grados": 1
+     },
+     "geometria": {
+      "type": "boolean",
+      "default": false,
+      "description": "true: el polígono o la línea completa de cada elemento en geo_result (puede pesar cientos de KB). Sin él, cada uno sale como su envolvente (bbox); los puntos salen completos."
+     },
+     "pagina": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 1,
+      "description": "Página de `datos.elementos` (de 50 en 50, o de `por_pagina`). Si la lista pasa de lo que trae una consulta, las páginas siguen en la fuente hasta el total: recorriéndolas sale la capa entera, sin repetidos."
+     },
+     "por_pagina": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000,
+      "default": 50,
+      "description": "Elementos por página, hasta 1000: para bajar una capa entera (un visor, una app) en pocas llamadas."
+     },
+     "corredor": {
+      "type": "object",
+      "properties": {
+       "type": {
+        "const": "LineString"
+       },
+       "coordinates": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 500,
+        "items": {
+         "type": "array",
+         "minItems": 2,
+         "maxItems": 2,
+         "items": {
+          "type": "number"
+         },
+         "description": "[lon, lat]"
+        }
+       }
+      },
+      "required": [
+       "type",
+       "coordinates"
+      ],
+      "description": "En lugar de `poligono`: el eje de una vía, una línea de transmisión o un ducto, como GeoJSON LineString en EPSG:4326 (lon, lat), de 2 a 500 vértices. Va con `ancho_m`. Se consulta el polígono del corredor, que debe caber en 1° de lado.",
+      "x-terrnova-max-vertices": 500,
+      "x-terrnova-max-lado-grados": 1.0
+     },
+     "ancho_m": {
+      "type": "number",
+      "minimum": 1.0,
+      "maximum": 10000.0,
+      "description": "Con `corredor`: el ancho TOTAL del corredor en metros, centrado en la línea (la mitad a cada lado). “A 500 m de la línea” es 1000."
+     }
+    },
+    "required": [],
+    "type": "object",
+    "additionalProperties": false
+   },
+   "name": "car_pomca_en_poligono",
+   "title": "¿Qué zonificación ambiental del POMCA de la CAR tiene este lote, y cuántas hectáreas de cada zona?"
+  },
+  {
+   "_meta": {
+    "terranova": {
+     "familia": "ambiente",
+     "version": 1,
+     "creditos": 20,
+     "fuente": "car.pomca_rio_sumapaz_copia"
+    },
+    "geo": {
+     "entrada": [
+      {
+       "argumentos": [
+        "poligono"
+       ],
+       "tipo": "poligono",
+       "crs": "EPSG:4326",
+       "max_vertices": 500,
+       "max_lado_grados": 1,
+       "requerido": false
+      },
+      {
+       "argumentos": [
+        "corredor"
+       ],
+       "tipo": "corredor",
+       "crs": "EPSG:4326",
+       "ancho": "ancho_m",
+       "requerido": false
+      }
+     ],
+     "salida": true
+    },
+    "fastmcp": {
+     "tags": [
+      "ambiente"
+     ]
+    }
+   },
+   "annotations": {
+    "idempotentHint": true,
+    "openWorldHint": true,
+    "readOnlyHint": true
+   },
+   "description": "Zonificación ambiental del POMCA del río Sumapaz (CAR, Resolución 149 de 2023) dentro de un polígono (GeoJSON Polygon en EPSG:4326, hasta 500 vértices y 1 grado de lado): Fusagasugá, Arbeláez, Pasca, Silvania, Melgar y el resto de la cuenca. Cada zona que toca el polígono trae la categoría de ordenación, la zona y la subzona de uso y manejo con su sigla, y las hectáreas que caen dentro (area_ha), de la más grande a la más pequeña, con el polígono de la zona simplificado a ~55 m para verla en un mapa. El resultado suma las hectáreas por subzona, por categoría y en total. Sale de la copia de Terrnova, con la geometría completa de la CAR. Para las otras nueve cuencas de la CAR, car_pomca_en_poligono. (Fuente: CAR Cundinamarca; licencia: CC BY-SA 4.0.) Para una vía, una línea de transmisión o un ducto: en lugar de `poligono`, `corredor` (GeoJSON LineString) y `ancho_m`, el ancho TOTAL en metros (la mitad a cada lado; “a 500 m de la línea” es 1000).",
+   "inputSchema": {
+    "properties": {
+     "poligono": {
+      "type": "object",
+      "properties": {
+       "type": {
+        "const": "Polygon"
+       },
+       "coordinates": {
+        "type": "array",
+        "minItems": 1,
+        "description": "el borde y, si los hay, los huecos; cada anillo cierra",
+        "items": {
+         "type": "array",
+         "minItems": 4,
+         "maxItems": 500,
+         "items": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+           "type": "number"
+          },
+          "description": "[lon, lat]"
+         }
+        }
+       }
+      },
+      "required": [
+       "type",
+       "coordinates"
+      ],
+      "description": "GeoJSON Polygon en EPSG:4326 (lon, lat): hasta 500 vértices en total y 1° de lado; con área y sin lados que se crucen. Pasar los topes da `zona_demasiado_grande`; un polígono sin área o que se cruza, `parametro_invalido` con el motivo.",
+      "x-terrnova-max-vertices": 500,
+      "x-terrnova-max-lado-grados": 1
+     },
+     "geometria": {
+      "type": "boolean",
+      "default": false,
+      "description": "true: el polígono o la línea completa de cada elemento en geo_result (puede pesar cientos de KB). Sin él, cada uno sale como su envolvente (bbox); los puntos salen completos."
+     },
+     "pagina": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 1,
+      "description": "Página de `datos.elementos` (de 50 en 50, o de `por_pagina`). Si la lista pasa de lo que trae una consulta, las páginas siguen en la fuente hasta el total: recorriéndolas sale la capa entera, sin repetidos."
+     },
+     "por_pagina": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000,
+      "default": 50,
+      "description": "Elementos por página, hasta 1000: para bajar una capa entera (un visor, una app) en pocas llamadas."
+     },
+     "corredor": {
+      "type": "object",
+      "properties": {
+       "type": {
+        "const": "LineString"
+       },
+       "coordinates": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 500,
+        "items": {
+         "type": "array",
+         "minItems": 2,
+         "maxItems": 2,
+         "items": {
+          "type": "number"
+         },
+         "description": "[lon, lat]"
+        }
+       }
+      },
+      "required": [
+       "type",
+       "coordinates"
+      ],
+      "description": "En lugar de `poligono`: el eje de una vía, una línea de transmisión o un ducto, como GeoJSON LineString en EPSG:4326 (lon, lat), de 2 a 500 vértices. Va con `ancho_m`. Se consulta el polígono del corredor, que debe caber en 1° de lado.",
+      "x-terrnova-max-vertices": 500,
+      "x-terrnova-max-lado-grados": 1.0
+     },
+     "ancho_m": {
+      "type": "number",
+      "minimum": 1.0,
+      "maximum": 10000.0,
+      "description": "Con `corredor`: el ancho TOTAL del corredor en metros, centrado en la línea (la mitad a cada lado). “A 500 m de la línea” es 1000."
+     }
+    },
+    "required": [],
+    "type": "object",
+    "additionalProperties": false
+   },
+   "name": "car_pomca_rio_sumapaz_en_poligono",
+   "title": "¿Qué zonificación ambiental del POMCA del río Sumapaz tiene este lote, y cuántas hectáreas de cada zona?"
+  },
+  {
+   "_meta": {
+    "terranova": {
+     "familia": "ambiente",
+     "version": 2,
+     "creditos": 20,
+     "fuente": "car.rondas_delimitadas"
+    },
+    "geo": {
+     "entrada": [
+      {
+       "argumentos": [
+        "poligono"
+       ],
+       "tipo": "poligono",
+       "crs": "EPSG:4326",
+       "max_vertices": 500,
+       "max_lado_grados": 1,
+       "requerido": false
+      },
+      {
+       "argumentos": [
+        "corredor"
+       ],
+       "tipo": "corredor",
+       "crs": "EPSG:4326",
+       "ancho": "ancho_m",
+       "requerido": false
+      }
+     ],
+     "salida": true
+    },
+    "fastmcp": {
+     "tags": [
+      "ambiente"
+     ]
+    }
+   },
+   "annotations": {
+    "idempotentHint": true,
+    "openWorldHint": true,
+    "readOnlyHint": true
+   },
+   "description": "Rondas hídricas delimitadas por la CAR Cundinamarca que tocan un polígono (GeoJSON Polygon en EPSG:4326, hasta 500 vértices y 1 grado de lado), con cuántas hectáreas de cada una caen dentro (area_ha), de la mayor a la menor, y el total: el cuerpo de agua, el componente si la CAR lo distingue (APCA, el área de protección y conservación ambiental, o la faja paralela al cauce), el acto que la delimita y su fecha. La ronda es suelo de protección: el área dentro del lote es la que no se puede construir, y con `geometria: true` sale su forma recortada al lote, lista para pintarla sobre el plano. Sirve para un lote o una finca; para un punto, car_ronda_hidrica_en_punto. Solo cubre la jurisdicción de la CAR y las 203 rondas que ya delimitó. Sale de la copia de Terrnova: la procedencia dice de cuándo es. (Fuente: CAR Cundinamarca; licencia: CC BY 4.0.) Para una vía, una línea de transmisión o un ducto: en lugar de `poligono`, `corredor` (GeoJSON LineString) y `ancho_m`, el ancho TOTAL en metros (la mitad a cada lado; “a 500 m de la línea” es 1000).",
+   "inputSchema": {
+    "properties": {
+     "poligono": {
+      "type": "object",
+      "properties": {
+       "type": {
+        "const": "Polygon"
+       },
+       "coordinates": {
+        "type": "array",
+        "minItems": 1,
+        "description": "el borde y, si los hay, los huecos; cada anillo cierra",
+        "items": {
+         "type": "array",
+         "minItems": 4,
+         "maxItems": 500,
+         "items": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+           "type": "number"
+          },
+          "description": "[lon, lat]"
+         }
+        }
+       }
+      },
+      "required": [
+       "type",
+       "coordinates"
+      ],
+      "description": "GeoJSON Polygon en EPSG:4326 (lon, lat): hasta 500 vértices en total y 1° de lado; con área y sin lados que se crucen. Pasar los topes da `zona_demasiado_grande`; un polígono sin área o que se cruza, `parametro_invalido` con el motivo.",
+      "x-terrnova-max-vertices": 500,
+      "x-terrnova-max-lado-grados": 1
+     },
+     "geometria": {
+      "type": "boolean",
+      "default": false,
+      "description": "true: el polígono o la línea completa de cada elemento en geo_result (puede pesar cientos de KB). Sin él, cada uno sale como su envolvente (bbox); los puntos salen completos."
+     },
+     "pagina": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 1,
+      "description": "Página de `datos.elementos` (de 50 en 50, o de `por_pagina`). Si la lista pasa de lo que trae una consulta, las páginas siguen en la fuente hasta el total: recorriéndolas sale la capa entera, sin repetidos."
+     },
+     "por_pagina": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000,
+      "default": 50,
+      "description": "Elementos por página, hasta 1000: para bajar una capa entera (un visor, una app) en pocas llamadas."
+     },
+     "corredor": {
+      "type": "object",
+      "properties": {
+       "type": {
+        "const": "LineString"
+       },
+       "coordinates": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 500,
+        "items": {
+         "type": "array",
+         "minItems": 2,
+         "maxItems": 2,
+         "items": {
+          "type": "number"
+         },
+         "description": "[lon, lat]"
+        }
+       }
+      },
+      "required": [
+       "type",
+       "coordinates"
+      ],
+      "description": "En lugar de `poligono`: el eje de una vía, una línea de transmisión o un ducto, como GeoJSON LineString en EPSG:4326 (lon, lat), de 2 a 500 vértices. Va con `ancho_m`. Se consulta el polígono del corredor, que debe caber en 1° de lado.",
+      "x-terrnova-max-vertices": 500,
+      "x-terrnova-max-lado-grados": 1.0
+     },
+     "ancho_m": {
+      "type": "number",
+      "minimum": 1.0,
+      "maximum": 10000.0,
+      "description": "Con `corredor`: el ancho TOTAL del corredor en metros, centrado en la línea (la mitad a cada lado). “A 500 m de la línea” es 1000."
+     }
+    },
+    "required": [],
+    "type": "object",
+    "additionalProperties": false
+   },
+   "name": "car_ronda_hidrica_en_poligono",
+   "title": "¿Este lote toca una ronda hídrica delimitada por la CAR Cundinamarca, y cuánta área de ella tiene?"
+  },
+  {
+   "_meta": {
+    "terranova": {
+     "familia": "ambiente",
+     "version": 1,
+     "creditos": 20,
+     "fuente": "gfw.alertas_integradas"
+    },
+    "geo": {
+     "entrada": [
+      {
+       "argumentos": [
+        "poligono"
+       ],
+       "tipo": "poligono",
+       "crs": "EPSG:4326",
+       "max_vertices": 500,
+       "max_lado_grados": 1,
+       "requerido": true
+      }
+     ],
+     "salida": true
+    },
+    "fastmcp": {
+     "tags": [
+      "ambiente"
+     ]
+    }
+   },
+   "annotations": {
+    "idempotentHint": true,
+    "openWorldHint": true,
+    "readOnlyHint": true
+   },
+   "description": "Alertas integradas de deforestación de Global Forest Watch (GLAD-L, GLAD-S2 y RADD, de UMD/GLAD y WUR; píxel de 10 m; trópicos de 30° N a 30° S) dentro de un polígono (GeoJSON Polygon en EPSG:4326, hasta 500 vértices y 1 grado de lado) y un periodo de hasta 366 días, desde 2019 (GLAD-L, desde 2021): una fila por fecha y confianza (nominal, alta o máxima) con los píxeles de alerta y sus hectáreas. Arriba van el total de píxeles, las hectáreas y el reparto por confianza. Un píxel no es un evento (un claro de 1 ha son unos 80) y una alerta es una perturbación del bosque, no siempre deforestación. Sin alertas no quiere decir sin deforestación: las nubes tapan a los satélites ópticos. `hasta` es exclusivo. Para una región entera, gfw_alertas_deforestacion_en_zona. (Fuente: Global Forest Watch, UMD/GLAD y WUR; licencia: CC BY 4.0.)",
+   "inputSchema": {
+    "properties": {
+     "poligono": {
+      "type": "object",
+      "properties": {
+       "type": {
+        "const": "Polygon"
+       },
+       "coordinates": {
+        "type": "array",
+        "minItems": 1,
+        "description": "el borde y, si los hay, los huecos; cada anillo cierra",
+        "items": {
+         "type": "array",
+         "minItems": 4,
+         "maxItems": 500,
+         "items": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+           "type": "number"
+          },
+          "description": "[lon, lat]"
+         }
+        }
+       }
+      },
+      "required": [
+       "type",
+       "coordinates"
+      ],
+      "description": "GeoJSON Polygon en EPSG:4326 (lon, lat): hasta 500 vértices en total y 1° de lado; con área y sin lados que se crucen. Pasar los topes da `zona_demasiado_grande`; un polígono sin área o que se cruza, `parametro_invalido` con el motivo.",
+      "x-terrnova-max-vertices": 500,
+      "x-terrnova-max-lado-grados": 1
+     },
+     "desde": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "description": "fecha AAAA-MM-DD (ej. 2026-10-23)",
+      "format": "date"
+     },
+     "hasta": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "description": "fecha AAAA-MM-DD (ej. 2026-10-23)",
+      "format": "date"
+     },
+     "geometria": {
+      "type": "boolean",
+      "default": false,
+      "description": "true: el polígono o la línea completa de cada elemento en geo_result (puede pesar cientos de KB). Sin él, cada uno sale como su envolvente (bbox); los puntos salen completos."
+     },
+     "pagina": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 1,
+      "description": "Página de `datos.elementos` (de 50 en 50, o de `por_pagina`). Si la lista pasa de lo que trae una consulta, las páginas siguen en la fuente hasta el total: recorriéndolas sale la capa entera, sin repetidos."
+     },
+     "por_pagina": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000,
+      "default": 50,
+      "description": "Elementos por página, hasta 1000: para bajar una capa entera (un visor, una app) en pocas llamadas."
+     }
+    },
+    "required": [
+     "poligono",
+     "desde",
+     "hasta"
+    ],
+    "type": "object",
+    "additionalProperties": false
+   },
+   "name": "gfw_alertas_deforestacion_en_poligono",
+   "title": "¿Cuántas alertas de deforestación hubo en este polígono (un lote, una finca) en este periodo?"
+  },
+  {
+   "_meta": {
+    "terranova": {
+     "familia": "ambiente",
+     "version": 1,
+     "creditos": 20,
+     "fuente": "umd.hansen_gfc"
+    },
+    "geo": {
+     "entrada": [
+      {
+       "argumentos": [
+        "poligono"
+       ],
+       "tipo": "poligono",
+       "crs": "EPSG:4326",
+       "max_vertices": 500,
+       "max_lado_grados": 1,
+       "requerido": true
+      }
+     ],
+     "salida": true
+    },
+    "fastmcp": {
+     "tags": [
+      "ambiente"
+     ]
+    }
+   },
+   "annotations": {
+    "idempotentHint": true,
+    "openWorldHint": true,
+    "readOnlyHint": true
+   },
+   "description": "Pérdida de cobertura arbórea por año (2001–2025, en hectáreas) dentro de un polígono (GeoJSON Polygon en EPSG:4326, hasta 0,1° de lado, unos 11 km) según Hansen Global Forest Change v1.13 (UMD/GLAD; píxel de ~30 m). Cuenta solo los píxeles con cobertura arbórea del 2000 de al menos 30 % (el umbral de Global Forest Watch). Arriba van el total, el área con esa cobertura en el 2000 y la tierra del polígono. La “cobertura arbórea” incluye plantaciones: no es el bosque natural del IDEAM. Para un punto, hansen_cobertura_arborea_en_punto. (Fuente: Hansen/UMD/Google/USGS/NASA; licencia: CC BY 4.0.)",
+   "inputSchema": {
+    "properties": {
+     "poligono": {
+      "type": "object",
+      "properties": {
+       "type": {
+        "const": "Polygon"
+       },
+       "coordinates": {
+        "type": "array",
+        "minItems": 1,
+        "description": "el borde y, si los hay, los huecos; cada anillo cierra",
+        "items": {
+         "type": "array",
+         "minItems": 4,
+         "maxItems": 500,
+         "items": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+           "type": "number"
+          },
+          "description": "[lon, lat]"
+         }
+        }
+       }
+      },
+      "required": [
+       "type",
+       "coordinates"
+      ],
+      "description": "GeoJSON Polygon en EPSG:4326 (lon, lat): hasta 500 vértices en total y 1° de lado; con área y sin lados que se crucen. Pasar los topes da `zona_demasiado_grande`; un polígono sin área o que se cruza, `parametro_invalido` con el motivo.",
+      "x-terrnova-max-vertices": 500,
+      "x-terrnova-max-lado-grados": 1
+     },
+     "geometria": {
+      "type": "boolean",
+      "default": false,
+      "description": "true: el polígono o la línea completa de cada elemento en geo_result (puede pesar cientos de KB). Sin él, cada uno sale como su envolvente (bbox); los puntos salen completos."
+     },
+     "pagina": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 1,
+      "description": "Página de `datos.elementos` (de 50 en 50, o de `por_pagina`). Si la lista pasa de lo que trae una consulta, las páginas siguen en la fuente hasta el total: recorriéndolas sale la capa entera, sin repetidos."
+     },
+     "por_pagina": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000,
+      "default": 50,
+      "description": "Elementos por página, hasta 1000: para bajar una capa entera (un visor, una app) en pocas llamadas."
+     }
+    },
+    "required": [
+     "poligono"
+    ],
+    "type": "object",
+    "additionalProperties": false
+   },
+   "name": "hansen_perdida_arborea_en_poligono",
+   "title": "¿Cuántas hectáreas de cobertura arbórea se perdieron cada año en este lote desde 2001?"
+  },
+  {
+   "_meta": {
+    "terranova": {
+     "familia": "ambiente",
+     "version": 1,
+     "creditos": 20,
+     "fuente": "pnn.runap"
+    },
+    "geo": {
+     "entrada": [
+      {
+       "argumentos": [
+        "poligono"
+       ],
+       "tipo": "poligono",
+       "crs": "EPSG:4326",
+       "max_vertices": 500,
+       "max_lado_grados": 1,
+       "requerido": false
+      },
+      {
+       "argumentos": [
+        "corredor"
+       ],
+       "tipo": "corredor",
+       "crs": "EPSG:4326",
+       "ancho": "ancho_m",
+       "requerido": false
+      }
+     ],
+     "salida": true
+    },
+    "fastmcp": {
+     "tags": [
+      "ambiente"
+     ]
+    }
+   },
+   "annotations": {
+    "idempotentHint": true,
+    "openWorldHint": true,
+    "readOnlyHint": true
+   },
+   "description": "Áreas protegidas inscritas en el RUNAP que tocan un polígono (GeoJSON Polygon en EPSG:4326, hasta 500 vértices y 1 grado de lado): nombre, categoría de manejo, autoridad ambiental, área según el acto y fecha de inscripción. Sirve para un lote o una finca: toca es que comparten aunque sea un borde, no que el lote quede adentro. Cubre todo el país y todas las categorías del SINAP; un área declarada que aún no esté inscrita no aparece. Sale de la copia de Terrnova (se rehace cada dos semanas): la procedencia dice de cuándo es. (Fuente: PNN; licencia: CC BY-SA 4.0.) Para una vía, una línea de transmisión o un ducto: en lugar de `poligono`, `corredor` (GeoJSON LineString) y `ancho_m`, el ancho TOTAL en metros (la mitad a cada lado; “a 500 m de la línea” es 1000).",
+   "inputSchema": {
+    "properties": {
+     "poligono": {
+      "type": "object",
+      "properties": {
+       "type": {
+        "const": "Polygon"
+       },
+       "coordinates": {
+        "type": "array",
+        "minItems": 1,
+        "description": "el borde y, si los hay, los huecos; cada anillo cierra",
+        "items": {
+         "type": "array",
+         "minItems": 4,
+         "maxItems": 500,
+         "items": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+           "type": "number"
+          },
+          "description": "[lon, lat]"
+         }
+        }
+       }
+      },
+      "required": [
+       "type",
+       "coordinates"
+      ],
+      "description": "GeoJSON Polygon en EPSG:4326 (lon, lat): hasta 500 vértices en total y 1° de lado; con área y sin lados que se crucen. Pasar los topes da `zona_demasiado_grande`; un polígono sin área o que se cruza, `parametro_invalido` con el motivo.",
+      "x-terrnova-max-vertices": 500,
+      "x-terrnova-max-lado-grados": 1
+     },
+     "geometria": {
+      "type": "boolean",
+      "default": false,
+      "description": "true: el polígono o la línea completa de cada elemento en geo_result (puede pesar cientos de KB). Sin él, cada uno sale como su envolvente (bbox); los puntos salen completos."
+     },
+     "pagina": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 1,
+      "description": "Página de `datos.elementos` (de 50 en 50, o de `por_pagina`). Si la lista pasa de lo que trae una consulta, las páginas siguen en la fuente hasta el total: recorriéndolas sale la capa entera, sin repetidos."
+     },
+     "por_pagina": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000,
+      "default": 50,
+      "description": "Elementos por página, hasta 1000: para bajar una capa entera (un visor, una app) en pocas llamadas."
+     },
+     "corredor": {
+      "type": "object",
+      "properties": {
+       "type": {
+        "const": "LineString"
+       },
+       "coordinates": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 500,
+        "items": {
+         "type": "array",
+         "minItems": 2,
+         "maxItems": 2,
+         "items": {
+          "type": "number"
+         },
+         "description": "[lon, lat]"
+        }
+       }
+      },
+      "required": [
+       "type",
+       "coordinates"
+      ],
+      "description": "En lugar de `poligono`: el eje de una vía, una línea de transmisión o un ducto, como GeoJSON LineString en EPSG:4326 (lon, lat), de 2 a 500 vértices. Va con `ancho_m`. Se consulta el polígono del corredor, que debe caber en 1° de lado.",
+      "x-terrnova-max-vertices": 500,
+      "x-terrnova-max-lado-grados": 1.0
+     },
+     "ancho_m": {
+      "type": "number",
+      "minimum": 1.0,
+      "maximum": 10000.0,
+      "description": "Con `corredor`: el ancho TOTAL del corredor en metros, centrado en la línea (la mitad a cada lado). “A 500 m de la línea” es 1000."
+     }
+    },
+    "required": [],
+    "type": "object",
+    "additionalProperties": false
+   },
+   "name": "pnn_areas_protegidas_en_poligono",
+   "title": "¿Qué áreas protegidas del RUNAP tocan este polígono?"
+  },
+  {
+   "_meta": {
+    "terranova": {
+     "familia": "ambiente",
+     "version": 3,
+     "creditos": 10,
+     "fuente": "ant.consejos_comunitarios"
+    },
+    "geo": {
+     "entrada": [
+      {
+       "argumentos": [
+        "lon",
+        "lat"
+       ],
+       "tipo": "punto",
+       "crs": "EPSG:4326",
+       "requerido": true
+      }
+     ],
+     "salida": true
+    },
+    "fastmcp": {
+     "tags": [
+      "ambiente"
+     ]
+    }
+   },
+   "annotations": {
+    "idempotentHint": true,
+    "openWorldHint": true,
+    "readOnlyHint": true
+   },
+   "description": "Consejo comunitario titulado por la ANT (territorio colectivo de comunidades negras, Ley 70 de 1993) que contiene un punto: nombre, departamento y municipio (código DIVIPOLA y su nombre en `*_significado`; la ANT anota un solo municipio aunque el territorio cruce varios), último acto administrativo y área. Solo títulos formalizados; las solicitudes en trámite no están. Para resguardos indígenas, ant_resguardos_en_punto. Para un lote, ant_consejos_comunitarios_en_poligono. Con `geometria` sale el polígono completo. Sale de la copia de Terrnova: la procedencia dice de cuándo es. (Fuente: ANT; licencia: CC BY-SA 4.0.)",
+   "inputSchema": {
+    "properties": {
+     "lon": {
+      "type": "number",
+      "minimum": -180,
+      "maximum": 180,
+      "description": "Longitud EPSG:4326"
+     },
+     "lat": {
+      "type": "number",
+      "minimum": -90,
+      "maximum": 90,
+      "description": "Latitud EPSG:4326"
+     },
+     "geometria": {
+      "type": "boolean",
+      "default": false,
+      "description": "true: el polígono o la línea completa de cada elemento en geo_result (puede pesar cientos de KB). Sin él, cada uno sale como su envolvente (bbox); los puntos salen completos."
+     }
+    },
+    "required": [
+     "lon",
+     "lat"
+    ],
+    "type": "object",
+    "additionalProperties": false
+   },
+   "name": "ant_consejos_comunitarios_en_punto",
+   "title": "¿En qué territorio colectivo de comunidades negras (consejo comunitario titulado) cae este punto?"
+  },
+  {
+   "_meta": {
+    "terranova": {
+     "familia": "ambiente",
+     "version": 1,
+     "creditos": 20,
+     "fuente": "ant.consejos_comunitarios"
+    },
+    "geo": {
+     "entrada": [
+      {
+       "argumentos": [
+        "bbox"
+       ],
+       "tipo": "bbox",
+       "crs": "EPSG:4326",
+       "requerido": true
+      }
+     ],
+     "salida": true
+    },
+    "fastmcp": {
+     "tags": [
+      "ambiente"
+     ]
+    }
+   },
+   "annotations": {
+    "idempotentHint": true,
+    "openWorldHint": true,
+    "readOnlyHint": true
+   },
+   "description": "Consejos comunitarios titulados por la ANT (territorios colectivos de comunidades negras, Ley 70 de 1993) que se cruzan con un rectángulo (bbox en EPSG:4326): nombre, departamento y municipio (código DIVIPOLA y su nombre en `*_significado`), último acto administrativo y área según los actos. Van del más grande al más pequeño; arriba, el total. Sirve para pintar la capa: las listas largas siguen por páginas y, con `geometria`, los polígonos salen simplificados a unos 55 m (enteros, por punto o por polígono). Para un lote, mejor ant_consejos_comunitarios_en_poligono. Solo títulos formalizados. Sale de la copia de Terrnova: la procedencia dice de cuándo es. (Fuente: ANT; licencia: CC BY-SA 4.0.)",
+   "inputSchema": {
+    "properties": {
+     "bbox": {
+      "type": "array",
+      "items": {
+       "type": "number"
+      },
+      "minItems": 4,
+      "maxItems": 4,
+      "description": "[lon_min, lat_min, lon_max, lat_max] EPSG:4326"
+     },
+     "geometria": {
+      "type": "boolean",
+      "default": false,
+      "description": "true: el polígono o la línea completa de cada elemento en geo_result (puede pesar cientos de KB). Sin él, cada uno sale como su envolvente (bbox); los puntos salen completos."
+     },
+     "pagina": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 1,
+      "description": "Página de `datos.elementos` (de 50 en 50, o de `por_pagina`). Si la lista pasa de lo que trae una consulta, las páginas siguen en la fuente hasta el total: recorriéndolas sale la capa entera, sin repetidos."
+     },
+     "por_pagina": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000,
+      "default": 50,
+      "description": "Elementos por página, hasta 1000: para bajar una capa entera (un visor, una app) en pocas llamadas."
+     }
+    },
+    "required": [
+     "bbox"
+    ],
+    "type": "object",
+    "additionalProperties": false
+   },
+   "name": "ant_consejos_comunitarios_en_zona",
+   "title": "¿Qué territorios colectivos de comunidades negras (consejos comunitarios titulados) hay en esta zona?"
+  },
+  {
+   "_meta": {
+    "terranova": {
+     "familia": "ambiente",
+     "version": 1,
+     "creditos": 5,
+     "fuente": "ant.consejos_comunitarios"
+    },
+    "geo": {
+     "entrada": [
+      {
+       "argumentos": [
+        "municipio_divipola"
+       ],
+       "tipo": "divipola",
+       "requerido": false
+      },
+      {
+       "argumentos": [
+        "divipolas"
+       ],
+       "tipo": "divipola",
+       "lista": true,
+       "max_items": 20,
+       "requerido": false
+      }
+     ],
+     "salida": true
+    },
+    "fastmcp": {
+     "tags": [
+      "ambiente"
+     ]
+    }
+   },
+   "annotations": {
+    "idempotentHint": true,
+    "openWorldHint": true,
+    "readOnlyHint": true
+   },
+   "description": "Consejos comunitarios titulados (territorios colectivos de comunidades negras) que la ANT anota en un municipio (código DIVIPOLA de 5 dígitos): nombre, último acto administrativo y área según los actos. Arriba, el total y la suma de sus áreas. La ANT anota un solo municipio por territorio: uno que cruza varios sale solo en el anotado. Para todo lo que toca el municipio, use ant_consejos_comunitarios_en_zona o ant_consejos_comunitarios_en_poligono. Con `geometria`, los polígonos salen simplificados a unos 55 m (enteros, por punto o por polígono). Sale de la copia de Terrnova: la procedencia dice de cuándo es. (Fuente: ANT; licencia: CC BY-SA 4.0.)",
+   "inputSchema": {
+    "properties": {
+     "municipio_divipola": {
+      "type": "string",
+      "pattern": "^([0-9]{5}|[A-Za-zÁÉÍÓÚÜÑáéíóúüñ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ .,-]{0,99})$",
+      "description": "código DIVIPOLA del municipio (5 dígitos, con el cero inicial) o su nombre; si varios se llaman igual, con el departamento: “San Andrés, Santander” (ej. 25175)"
+     },
+     "geometria": {
+      "type": "boolean",
+      "default": false,
+      "description": "true: el polígono o la línea completa de cada elemento en geo_result (puede pesar cientos de KB). Sin él, cada uno sale como su envolvente (bbox); los puntos salen completos."
+     },
+     "pagina": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 1,
+      "description": "Página de `datos.elementos` (de 50 en 50, o de `por_pagina`). Si la lista pasa de lo que trae una consulta, las páginas siguen en la fuente hasta el total: recorriéndolas sale la capa entera, sin repetidos."
+     },
+     "por_pagina": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000,
+      "default": 50,
+      "description": "Elementos por página, hasta 1000: para bajar una capa entera (un visor, una app) en pocas llamadas."
+     },
+     "divipolas": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "pattern": "^([0-9]{5}|[A-Za-zÁÉÍÓÚÜÑáéíóúüñ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ .,-]{0,99})$"
+      },
+      "minItems": 1,
+      "maxItems": 20,
+      "description": "En vez de `municipio_divipola`: hasta 20 municipios (código DIVIPOLA de 5 dígitos o nombre) en una sola llamada, para compararlos. Cobra los créditos de la herramienta por cada municipio. La respuesta trae `datos.por_municipio`, con el estado de cada uno: encontrado, no_encontrado (la fuente no tiene datos) o no_se_pudo (no respondió)."
+     }
+    },
+    "required": [],
+    "type": "object",
+    "additionalProperties": false
+   },
+   "name": "ant_consejos_comunitarios_municipio",
+   "title": "¿Qué consejos comunitarios titulados anota la ANT en este municipio?"
+  }
+ ],
+ "ahora": [
+  {
+   "_meta": {
+    "terranova": {
+     "familia": "ambiente",
+     "version": 1,
+     "creditos": 20,
+     "fuente": "ant.consejos_comunitarios"
+    },
+    "geo": {
+     "entrada": [
+      {
+       "argumentos": [
+        "poligono"
+       ],
+       "tipo": "poligono",
+       "crs": "EPSG:4326",
+       "max_lado_grados": 1,
+       "requerido": false
+      },
+      {
+       "argumentos": [
+        "corredor"
+       ],
+       "tipo": "corredor",
+       "crs": "EPSG:4326",
+       "ancho": "ancho_m",
+       "requerido": false
+      }
+     ],
+     "salida": true
+    },
+    "fastmcp": {
+     "tags": [
+      "ambiente"
+     ]
+    }
+   },
+   "annotations": {
+    "idempotentHint": true,
+    "openWorldHint": true,
+    "readOnlyHint": true
+   },
+   "description": "Consejos comunitarios titulados por la ANT (territorios colectivos de comunidades negras, Ley 70 de 1993) que tocan un polígono (GeoJSON Polygon en EPSG:4326, sin tope de vértices y hasta 1 grado de lado), como un lote o una finca: nombre, departamento y municipio (código DIVIPOLA y su nombre en `*_significado`), último acto administrativo, área según los actos y las hectáreas del territorio que caen dentro del polígono (area_ha_en_poligono), del que más cubre al que menos. Tocar es compartir aunque sea un borde. El cruce usa el polígono completo, como lo publica la ANT, y con `geometria` sale entero; van de a 20 por página. Solo títulos formalizados; las solicitudes en trámite no están. Sale de la copia de Terrnova: la procedencia dice de cuándo es. (Fuente: ANT; licencia: CC BY-SA 4.0.) Para una vía, una línea de transmisión o un ducto: en lugar de `poligono`, `corredor` (GeoJSON LineString) y `ancho_m`, el ancho TOTAL en metros (la mitad a cada lado; “a 500 m de la línea” es 1000).",
+   "inputSchema": {
+    "properties": {
+     "poligono": {
+      "type": "object",
+      "properties": {
+       "type": {
+        "const": "Polygon"
+       },
+       "coordinates": {
+        "type": "array",
+        "minItems": 1,
+        "description": "el borde y, si los hay, los huecos; cada anillo cierra",
+        "items": {
+         "type": "array",
+         "minItems": 4,
+         "items": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+           "type": "number"
+          },
+          "description": "[lon, lat]"
+         }
+        }
+       }
+      },
+      "required": [
+       "type",
+       "coordinates"
+      ],
+      "description": "GeoJSON Polygon en EPSG:4326 (lon, lat): sin tope de vértices y hasta 1° de lado; con área y sin lados que se crucen. Pasar del lado da `zona_demasiado_grande`; un polígono sin área o que se cruza, `parametro_invalido` con el motivo.",
+      "x-terrnova-max-lado-grados": 1
+     },
+     "geometria": {
+      "type": "boolean",
+      "default": false,
+      "description": "true: el polígono o la línea completa de cada elemento en geo_result (puede pesar cientos de KB). Sin él, cada uno sale como su envolvente (bbox); los puntos salen completos."
+     },
+     "pagina": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 1,
+      "description": "Página de `datos.elementos` (de 50 en 50, o de `por_pagina`). Si la lista pasa de lo que trae una consulta, las páginas siguen en la fuente hasta el total: recorriéndolas sale la capa entera, sin repetidos."
+     },
+     "por_pagina": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000,
+      "default": 50,
+      "description": "Elementos por página, hasta 1000: para bajar una capa entera (un visor, una app) en pocas llamadas."
+     },
+     "corredor": {
+      "type": "object",
+      "properties": {
+       "type": {
+        "const": "LineString"
+       },
+       "coordinates": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 500,
+        "items": {
+         "type": "array",
+         "minItems": 2,
+         "maxItems": 2,
+         "items": {
+          "type": "number"
+         },
+         "description": "[lon, lat]"
+        }
+       }
+      },
+      "required": [
+       "type",
+       "coordinates"
+      ],
+      "description": "En lugar de `poligono`: el eje de una vía, una línea de transmisión o un ducto, como GeoJSON LineString en EPSG:4326 (lon, lat), de 2 a 500 vértices. Va con `ancho_m`. Se consulta el polígono del corredor, que debe caber en 1° de lado.",
+      "x-terrnova-max-vertices": 500,
+      "x-terrnova-max-lado-grados": 1.0
+     },
+     "ancho_m": {
+      "type": "number",
+      "minimum": 1.0,
+      "maximum": 10000.0,
+      "description": "Con `corredor`: el ancho TOTAL del corredor en metros, centrado en la línea (la mitad a cada lado). “A 500 m de la línea” es 1000."
+     }
+    },
+    "required": [],
+    "type": "object",
+    "additionalProperties": false
+   },
+   "name": "ant_consejos_comunitarios_en_poligono",
+   "title": "¿Este lote cae en un territorio colectivo de comunidades negras (consejo comunitario titulado)?"
+  },
+  {
+   "_meta": {
+    "terranova": {
+     "familia": "ambiente",
+     "version": 1,
+     "creditos": 20,
+     "fuente": "ant.resguardos_indigenas"
+    },
+    "geo": {
+     "entrada": [
+      {
+       "argumentos": [
+        "poligono"
+       ],
+       "tipo": "poligono",
+       "crs": "EPSG:4326",
+       "max_lado_grados": 1,
+       "requerido": false
+      },
+      {
+       "argumentos": [
+        "corredor"
+       ],
+       "tipo": "corredor",
+       "crs": "EPSG:4326",
+       "ancho": "ancho_m",
+       "requerido": false
+      }
+     ],
+     "salida": true
+    },
+    "fastmcp": {
+     "tags": [
+      "ambiente"
+     ]
+    }
+   },
+   "annotations": {
+    "idempotentHint": true,
+    "openWorldHint": true,
+    "readOnlyHint": true
+   },
+   "description": "Resguardos indígenas formalizados por la ANT que tocan un polígono (GeoJSON Polygon en EPSG:4326, sin tope de vértices y hasta 1 grado de lado), como un lote o una finca: nombre, pueblo, departamento y municipio (código DIVIPOLA y su nombre en `*_significado`), último acto administrativo, área según los actos y las hectáreas del resguardo que caen dentro del polígono (area_ha_en_poligono), del que más cubre al que menos. Tocar es compartir aunque sea un borde. El cruce usa el polígono completo del resguardo, como lo publica la ANT, y con `geometria` sale entero; van de a 20 por página. Solo los 989 resguardos que publica la ANT: un “no encontrado” no descarta un territorio indígena. Sale de la copia de Terrnova: la procedencia dice de cuándo es. (Fuente: ANT; licencia: CC BY-SA 4.0.) Para una vía, una línea de transmisión o un ducto: en lugar de `poligono`, `corredor` (GeoJSON LineString) y `ancho_m`, el ancho TOTAL en metros (la mitad a cada lado; “a 500 m de la línea” es 1000).",
+   "inputSchema": {
+    "properties": {
+     "poligono": {
+      "type": "object",
+      "properties": {
+       "type": {
+        "const": "Polygon"
+       },
+       "coordinates": {
+        "type": "array",
+        "minItems": 1,
+        "description": "el borde y, si los hay, los huecos; cada anillo cierra",
+        "items": {
+         "type": "array",
+         "minItems": 4,
+         "items": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+           "type": "number"
+          },
+          "description": "[lon, lat]"
+         }
+        }
+       }
+      },
+      "required": [
+       "type",
+       "coordinates"
+      ],
+      "description": "GeoJSON Polygon en EPSG:4326 (lon, lat): sin tope de vértices y hasta 1° de lado; con área y sin lados que se crucen. Pasar del lado da `zona_demasiado_grande`; un polígono sin área o que se cruza, `parametro_invalido` con el motivo.",
+      "x-terrnova-max-lado-grados": 1
+     },
+     "geometria": {
+      "type": "boolean",
+      "default": false,
+      "description": "true: el polígono o la línea completa de cada elemento en geo_result (puede pesar cientos de KB). Sin él, cada uno sale como su envolvente (bbox); los puntos salen completos."
+     },
+     "pagina": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 1,
+      "description": "Página de `datos.elementos` (de 50 en 50, o de `por_pagina`). Si la lista pasa de lo que trae una consulta, las páginas siguen en la fuente hasta el total: recorriéndolas sale la capa entera, sin repetidos."
+     },
+     "por_pagina": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000,
+      "default": 50,
+      "description": "Elementos por página, hasta 1000: para bajar una capa entera (un visor, una app) en pocas llamadas."
+     },
+     "corredor": {
+      "type": "object",
+      "properties": {
+       "type": {
+        "const": "LineString"
+       },
+       "coordinates": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 500,
+        "items": {
+         "type": "array",
+         "minItems": 2,
+         "maxItems": 2,
+         "items": {
+          "type": "number"
+         },
+         "description": "[lon, lat]"
+        }
+       }
+      },
+      "required": [
+       "type",
+       "coordinates"
+      ],
+      "description": "En lugar de `poligono`: el eje de una vía, una línea de transmisión o un ducto, como GeoJSON LineString en EPSG:4326 (lon, lat), de 2 a 500 vértices. Va con `ancho_m`. Se consulta el polígono del corredor, que debe caber en 1° de lado.",
+      "x-terrnova-max-vertices": 500,
+      "x-terrnova-max-lado-grados": 1.0
+     },
+     "ancho_m": {
+      "type": "number",
+      "minimum": 1.0,
+      "maximum": 10000.0,
+      "description": "Con `corredor`: el ancho TOTAL del corredor en metros, centrado en la línea (la mitad a cada lado). “A 500 m de la línea” es 1000."
+     }
+    },
+    "required": [],
+    "type": "object",
+    "additionalProperties": false
+   },
+   "name": "ant_resguardos_en_poligono",
+   "title": "¿Este lote cae en un resguardo indígena formalizado?"
+  },
+  {
+   "_meta": {
+    "terranova": {
+     "familia": "ambiente",
+     "version": 1,
+     "creditos": 20,
+     "fuente": "ant.zonas_reserva_campesina"
+    },
+    "geo": {
+     "entrada": [
+      {
+       "argumentos": [
+        "poligono"
+       ],
+       "tipo": "poligono",
+       "crs": "EPSG:4326",
+       "max_lado_grados": 1,
+       "requerido": false
+      },
+      {
+       "argumentos": [
+        "corredor"
+       ],
+       "tipo": "corredor",
+       "crs": "EPSG:4326",
+       "ancho": "ancho_m",
+       "requerido": false
+      }
+     ],
+     "salida": true
+    },
+    "fastmcp": {
+     "tags": [
+      "ambiente"
+     ]
+    }
+   },
+   "annotations": {
+    "idempotentHint": true,
+    "openWorldHint": true,
+    "readOnlyHint": true
+   },
+   "description": "Zonas de reserva campesina constituidas que tocan un polígono (GeoJSON Polygon en EPSG:4326, sin tope de vértices y hasta 1 grado de lado), como un lote o una finca: nombre, departamento, municipios, acto y fecha de constitución, área de la zona y las hectáreas de la zona que caen dentro del polígono (area_ha_en_poligono), de la que más cubre a la que menos. Tocar es compartir aunque sea un borde. El cruce usa el polígono completo, como lo publica la ANT, y con `geometria` sale entero; van de a 20 por página. Solo las 30 zonas ya constituidas; las que están en trámite no están. Sale de la copia de Terrnova: la procedencia dice de cuándo es. (Fuente: ANT; licencia: CC BY-SA 4.0.) Para una vía, una línea de transmisión o un ducto: en lugar de `poligono`, `corredor` (GeoJSON LineString) y `ancho_m`, el ancho TOTAL en metros (la mitad a cada lado; “a 500 m de la línea” es 1000).",
+   "inputSchema": {
+    "properties": {
+     "poligono": {
+      "type": "object",
+      "properties": {
+       "type": {
+        "const": "Polygon"
+       },
+       "coordinates": {
+        "type": "array",
+        "minItems": 1,
+        "description": "el borde y, si los hay, los huecos; cada anillo cierra",
+        "items": {
+         "type": "array",
+         "minItems": 4,
+         "items": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+           "type": "number"
+          },
+          "description": "[lon, lat]"
+         }
+        }
+       }
+      },
+      "required": [
+       "type",
+       "coordinates"
+      ],
+      "description": "GeoJSON Polygon en EPSG:4326 (lon, lat): sin tope de vértices y hasta 1° de lado; con área y sin lados que se crucen. Pasar del lado da `zona_demasiado_grande`; un polígono sin área o que se cruza, `parametro_invalido` con el motivo.",
+      "x-terrnova-max-lado-grados": 1
+     },
+     "geometria": {
+      "type": "boolean",
+      "default": false,
+      "description": "true: el polígono o la línea completa de cada elemento en geo_result (puede pesar cientos de KB). Sin él, cada uno sale como su envolvente (bbox); los puntos salen completos."
+     },
+     "pagina": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 1,
+      "description": "Página de `datos.elementos` (de 50 en 50, o de `por_pagina`). Si la lista pasa de lo que trae una consulta, las páginas siguen en la fuente hasta el total: recorriéndolas sale la capa entera, sin repetidos."
+     },
+     "por_pagina": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000,
+      "default": 50,
+      "description": "Elementos por página, hasta 1000: para bajar una capa entera (un visor, una app) en pocas llamadas."
+     },
+     "corredor": {
+      "type": "object",
+      "properties": {
+       "type": {
+        "const": "LineString"
+       },
+       "coordinates": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 500,
+        "items": {
+         "type": "array",
+         "minItems": 2,
+         "maxItems": 2,
+         "items": {
+          "type": "number"
+         },
+         "description": "[lon, lat]"
+        }
+       }
+      },
+      "required": [
+       "type",
+       "coordinates"
+      ],
+      "description": "En lugar de `poligono`: el eje de una vía, una línea de transmisión o un ducto, como GeoJSON LineString en EPSG:4326 (lon, lat), de 2 a 500 vértices. Va con `ancho_m`. Se consulta el polígono del corredor, que debe caber en 1° de lado.",
+      "x-terrnova-max-vertices": 500,
+      "x-terrnova-max-lado-grados": 1.0
+     },
+     "ancho_m": {
+      "type": "number",
+      "minimum": 1.0,
+      "maximum": 10000.0,
+      "description": "Con `corredor`: el ancho TOTAL del corredor en metros, centrado en la línea (la mitad a cada lado). “A 500 m de la línea” es 1000."
+     }
+    },
+    "required": [],
+    "type": "object",
+    "additionalProperties": false
+   },
+   "name": "ant_zonas_reserva_campesina_en_poligono",
+   "title": "¿Este lote cae en una zona de reserva campesina constituida?"
+  },
+  {
+   "_meta": {
+    "terranova": {
+     "familia": "ambiente",
+     "version": 1,
+     "creditos": 20,
+     "fuente": "car.pomca_zonificacion_copia"
+    },
+    "geo": {
+     "entrada": [
+      {
+       "argumentos": [
+        "poligono"
+       ],
+       "tipo": "poligono",
+       "crs": "EPSG:4326",
+       "max_lado_grados": 1,
+       "requerido": false
+      },
+      {
+       "argumentos": [
+        "corredor"
+       ],
+       "tipo": "corredor",
+       "crs": "EPSG:4326",
+       "ancho": "ancho_m",
+       "requerido": false
+      }
+     ],
+     "salida": true
+    },
+    "fastmcp": {
+     "tags": [
+      "ambiente"
+     ]
+    }
+   },
+   "annotations": {
+    "idempotentHint": true,
+    "openWorldHint": true,
+    "readOnlyHint": true
+   },
+   "description": "Zonificación ambiental de los Planes de Ordenación y Manejo de Cuenca (POMCA) de la CAR dentro de un polígono (GeoJSON Polygon en EPSG:4326, sin tope de vértices y hasta 1 grado de lado), en nueve cuencas: río Bogotá, Carare-Minero, Garagoa, río Negro, Alto Suárez, Medio y Bajo Suárez, río Seco y otros directos al Magdalena, Guavio y Guayuriba. Cada zona que toca el polígono trae su cuenca, la categoría de ordenación (conservación y protección ambiental, o uso múltiple), la zona y la subzona de uso y manejo con su sigla, y las hectáreas que caen dentro (area_ha), de la más grande a la más pequeña, con el polígono de la zona simplificado a ~55 m para verla en un mapa. El resultado suma las hectáreas por subzona, por categoría y en total. Es determinante ambiental del ordenamiento municipal. Sale de la copia de Terrnova, con la geometría completa de la CAR. Para la cuenca del río Sumapaz, car_pomca_rio_sumapaz_en_poligono; para un punto, car_pomca_en_punto. (Fuente: CAR Cundinamarca; licencia: CC BY 4.0.) Para una vía, una línea de transmisión o un ducto: en lugar de `poligono`, `corredor` (GeoJSON LineString) y `ancho_m`, el ancho TOTAL en metros (la mitad a cada lado; “a 500 m de la línea” es 1000).",
+   "inputSchema": {
+    "properties": {
+     "poligono": {
+      "type": "object",
+      "properties": {
+       "type": {
+        "const": "Polygon"
+       },
+       "coordinates": {
+        "type": "array",
+        "minItems": 1,
+        "description": "el borde y, si los hay, los huecos; cada anillo cierra",
+        "items": {
+         "type": "array",
+         "minItems": 4,
+         "items": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+           "type": "number"
+          },
+          "description": "[lon, lat]"
+         }
+        }
+       }
+      },
+      "required": [
+       "type",
+       "coordinates"
+      ],
+      "description": "GeoJSON Polygon en EPSG:4326 (lon, lat): sin tope de vértices y hasta 1° de lado; con área y sin lados que se crucen. Pasar del lado da `zona_demasiado_grande`; un polígono sin área o que se cruza, `parametro_invalido` con el motivo.",
+      "x-terrnova-max-lado-grados": 1
+     },
+     "geometria": {
+      "type": "boolean",
+      "default": false,
+      "description": "true: el polígono o la línea completa de cada elemento en geo_result (puede pesar cientos de KB). Sin él, cada uno sale como su envolvente (bbox); los puntos salen completos."
+     },
+     "pagina": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 1,
+      "description": "Página de `datos.elementos` (de 50 en 50, o de `por_pagina`). Si la lista pasa de lo que trae una consulta, las páginas siguen en la fuente hasta el total: recorriéndolas sale la capa entera, sin repetidos."
+     },
+     "por_pagina": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000,
+      "default": 50,
+      "description": "Elementos por página, hasta 1000: para bajar una capa entera (un visor, una app) en pocas llamadas."
+     },
+     "corredor": {
+      "type": "object",
+      "properties": {
+       "type": {
+        "const": "LineString"
+       },
+       "coordinates": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 500,
+        "items": {
+         "type": "array",
+         "minItems": 2,
+         "maxItems": 2,
+         "items": {
+          "type": "number"
+         },
+         "description": "[lon, lat]"
+        }
+       }
+      },
+      "required": [
+       "type",
+       "coordinates"
+      ],
+      "description": "En lugar de `poligono`: el eje de una vía, una línea de transmisión o un ducto, como GeoJSON LineString en EPSG:4326 (lon, lat), de 2 a 500 vértices. Va con `ancho_m`. Se consulta el polígono del corredor, que debe caber en 1° de lado.",
+      "x-terrnova-max-vertices": 500,
+      "x-terrnova-max-lado-grados": 1.0
+     },
+     "ancho_m": {
+      "type": "number",
+      "minimum": 1.0,
+      "maximum": 10000.0,
+      "description": "Con `corredor`: el ancho TOTAL del corredor en metros, centrado en la línea (la mitad a cada lado). “A 500 m de la línea” es 1000."
+     }
+    },
+    "required": [],
+    "type": "object",
+    "additionalProperties": false
+   },
+   "name": "car_pomca_en_poligono",
+   "title": "¿Qué zonificación ambiental del POMCA de la CAR tiene este lote, y cuántas hectáreas de cada zona?"
+  },
+  {
+   "_meta": {
+    "terranova": {
+     "familia": "ambiente",
+     "version": 1,
+     "creditos": 20,
+     "fuente": "car.pomca_rio_sumapaz_copia"
+    },
+    "geo": {
+     "entrada": [
+      {
+       "argumentos": [
+        "poligono"
+       ],
+       "tipo": "poligono",
+       "crs": "EPSG:4326",
+       "max_lado_grados": 1,
+       "requerido": false
+      },
+      {
+       "argumentos": [
+        "corredor"
+       ],
+       "tipo": "corredor",
+       "crs": "EPSG:4326",
+       "ancho": "ancho_m",
+       "requerido": false
+      }
+     ],
+     "salida": true
+    },
+    "fastmcp": {
+     "tags": [
+      "ambiente"
+     ]
+    }
+   },
+   "annotations": {
+    "idempotentHint": true,
+    "openWorldHint": true,
+    "readOnlyHint": true
+   },
+   "description": "Zonificación ambiental del POMCA del río Sumapaz (CAR, Resolución 149 de 2023) dentro de un polígono (GeoJSON Polygon en EPSG:4326, sin tope de vértices y hasta 1 grado de lado): Fusagasugá, Arbeláez, Pasca, Silvania, Melgar y el resto de la cuenca. Cada zona que toca el polígono trae la categoría de ordenación, la zona y la subzona de uso y manejo con su sigla, y las hectáreas que caen dentro (area_ha), de la más grande a la más pequeña, con el polígono de la zona simplificado a ~55 m para verla en un mapa. El resultado suma las hectáreas por subzona, por categoría y en total. Sale de la copia de Terrnova, con la geometría completa de la CAR. Para las otras nueve cuencas de la CAR, car_pomca_en_poligono. (Fuente: CAR Cundinamarca; licencia: CC BY-SA 4.0.) Para una vía, una línea de transmisión o un ducto: en lugar de `poligono`, `corredor` (GeoJSON LineString) y `ancho_m`, el ancho TOTAL en metros (la mitad a cada lado; “a 500 m de la línea” es 1000).",
+   "inputSchema": {
+    "properties": {
+     "poligono": {
+      "type": "object",
+      "properties": {
+       "type": {
+        "const": "Polygon"
+       },
+       "coordinates": {
+        "type": "array",
+        "minItems": 1,
+        "description": "el borde y, si los hay, los huecos; cada anillo cierra",
+        "items": {
+         "type": "array",
+         "minItems": 4,
+         "items": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+           "type": "number"
+          },
+          "description": "[lon, lat]"
+         }
+        }
+       }
+      },
+      "required": [
+       "type",
+       "coordinates"
+      ],
+      "description": "GeoJSON Polygon en EPSG:4326 (lon, lat): sin tope de vértices y hasta 1° de lado; con área y sin lados que se crucen. Pasar del lado da `zona_demasiado_grande`; un polígono sin área o que se cruza, `parametro_invalido` con el motivo.",
+      "x-terrnova-max-lado-grados": 1
+     },
+     "geometria": {
+      "type": "boolean",
+      "default": false,
+      "description": "true: el polígono o la línea completa de cada elemento en geo_result (puede pesar cientos de KB). Sin él, cada uno sale como su envolvente (bbox); los puntos salen completos."
+     },
+     "pagina": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 1,
+      "description": "Página de `datos.elementos` (de 50 en 50, o de `por_pagina`). Si la lista pasa de lo que trae una consulta, las páginas siguen en la fuente hasta el total: recorriéndolas sale la capa entera, sin repetidos."
+     },
+     "por_pagina": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000,
+      "default": 50,
+      "description": "Elementos por página, hasta 1000: para bajar una capa entera (un visor, una app) en pocas llamadas."
+     },
+     "corredor": {
+      "type": "object",
+      "properties": {
+       "type": {
+        "const": "LineString"
+       },
+       "coordinates": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 500,
+        "items": {
+         "type": "array",
+         "minItems": 2,
+         "maxItems": 2,
+         "items": {
+          "type": "number"
+         },
+         "description": "[lon, lat]"
+        }
+       }
+      },
+      "required": [
+       "type",
+       "coordinates"
+      ],
+      "description": "En lugar de `poligono`: el eje de una vía, una línea de transmisión o un ducto, como GeoJSON LineString en EPSG:4326 (lon, lat), de 2 a 500 vértices. Va con `ancho_m`. Se consulta el polígono del corredor, que debe caber en 1° de lado.",
+      "x-terrnova-max-vertices": 500,
+      "x-terrnova-max-lado-grados": 1.0
+     },
+     "ancho_m": {
+      "type": "number",
+      "minimum": 1.0,
+      "maximum": 10000.0,
+      "description": "Con `corredor`: el ancho TOTAL del corredor en metros, centrado en la línea (la mitad a cada lado). “A 500 m de la línea” es 1000."
+     }
+    },
+    "required": [],
+    "type": "object",
+    "additionalProperties": false
+   },
+   "name": "car_pomca_rio_sumapaz_en_poligono",
+   "title": "¿Qué zonificación ambiental del POMCA del río Sumapaz tiene este lote, y cuántas hectáreas de cada zona?"
+  },
+  {
+   "_meta": {
+    "terranova": {
+     "familia": "ambiente",
+     "version": 2,
+     "creditos": 20,
+     "fuente": "car.rondas_delimitadas"
+    },
+    "geo": {
+     "entrada": [
+      {
+       "argumentos": [
+        "poligono"
+       ],
+       "tipo": "poligono",
+       "crs": "EPSG:4326",
+       "max_lado_grados": 1,
+       "requerido": false
+      },
+      {
+       "argumentos": [
+        "corredor"
+       ],
+       "tipo": "corredor",
+       "crs": "EPSG:4326",
+       "ancho": "ancho_m",
+       "requerido": false
+      }
+     ],
+     "salida": true
+    },
+    "fastmcp": {
+     "tags": [
+      "ambiente"
+     ]
+    }
+   },
+   "annotations": {
+    "idempotentHint": true,
+    "openWorldHint": true,
+    "readOnlyHint": true
+   },
+   "description": "Rondas hídricas delimitadas por la CAR Cundinamarca que tocan un polígono (GeoJSON Polygon en EPSG:4326, sin tope de vértices y hasta 1 grado de lado), con cuántas hectáreas de cada una caen dentro (area_ha), de la mayor a la menor, y el total: el cuerpo de agua, el componente si la CAR lo distingue (APCA, el área de protección y conservación ambiental, o la faja paralela al cauce), el acto que la delimita y su fecha. La ronda es suelo de protección: el área dentro del lote es la que no se puede construir, y con `geometria: true` sale su forma recortada al lote, lista para pintarla sobre el plano. Sirve para un lote o una finca; para un punto, car_ronda_hidrica_en_punto. Solo cubre la jurisdicción de la CAR y las 203 rondas que ya delimitó. Sale de la copia de Terrnova: la procedencia dice de cuándo es. (Fuente: CAR Cundinamarca; licencia: CC BY 4.0.) Para una vía, una línea de transmisión o un ducto: en lugar de `poligono`, `corredor` (GeoJSON LineString) y `ancho_m`, el ancho TOTAL en metros (la mitad a cada lado; “a 500 m de la línea” es 1000).",
+   "inputSchema": {
+    "properties": {
+     "poligono": {
+      "type": "object",
+      "properties": {
+       "type": {
+        "const": "Polygon"
+       },
+       "coordinates": {
+        "type": "array",
+        "minItems": 1,
+        "description": "el borde y, si los hay, los huecos; cada anillo cierra",
+        "items": {
+         "type": "array",
+         "minItems": 4,
+         "items": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+           "type": "number"
+          },
+          "description": "[lon, lat]"
+         }
+        }
+       }
+      },
+      "required": [
+       "type",
+       "coordinates"
+      ],
+      "description": "GeoJSON Polygon en EPSG:4326 (lon, lat): sin tope de vértices y hasta 1° de lado; con área y sin lados que se crucen. Pasar del lado da `zona_demasiado_grande`; un polígono sin área o que se cruza, `parametro_invalido` con el motivo.",
+      "x-terrnova-max-lado-grados": 1
+     },
+     "geometria": {
+      "type": "boolean",
+      "default": false,
+      "description": "true: el polígono o la línea completa de cada elemento en geo_result (puede pesar cientos de KB). Sin él, cada uno sale como su envolvente (bbox); los puntos salen completos."
+     },
+     "pagina": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 1,
+      "description": "Página de `datos.elementos` (de 50 en 50, o de `por_pagina`). Si la lista pasa de lo que trae una consulta, las páginas siguen en la fuente hasta el total: recorriéndolas sale la capa entera, sin repetidos."
+     },
+     "por_pagina": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000,
+      "default": 50,
+      "description": "Elementos por página, hasta 1000: para bajar una capa entera (un visor, una app) en pocas llamadas."
+     },
+     "corredor": {
+      "type": "object",
+      "properties": {
+       "type": {
+        "const": "LineString"
+       },
+       "coordinates": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 500,
+        "items": {
+         "type": "array",
+         "minItems": 2,
+         "maxItems": 2,
+         "items": {
+          "type": "number"
+         },
+         "description": "[lon, lat]"
+        }
+       }
+      },
+      "required": [
+       "type",
+       "coordinates"
+      ],
+      "description": "En lugar de `poligono`: el eje de una vía, una línea de transmisión o un ducto, como GeoJSON LineString en EPSG:4326 (lon, lat), de 2 a 500 vértices. Va con `ancho_m`. Se consulta el polígono del corredor, que debe caber en 1° de lado.",
+      "x-terrnova-max-vertices": 500,
+      "x-terrnova-max-lado-grados": 1.0
+     },
+     "ancho_m": {
+      "type": "number",
+      "minimum": 1.0,
+      "maximum": 10000.0,
+      "description": "Con `corredor`: el ancho TOTAL del corredor en metros, centrado en la línea (la mitad a cada lado). “A 500 m de la línea” es 1000."
+     }
+    },
+    "required": [],
+    "type": "object",
+    "additionalProperties": false
+   },
+   "name": "car_ronda_hidrica_en_poligono",
+   "title": "¿Este lote toca una ronda hídrica delimitada por la CAR Cundinamarca, y cuánta área de ella tiene?"
+  },
+  {
+   "_meta": {
+    "terranova": {
+     "familia": "ambiente",
+     "version": 1,
+     "creditos": 20,
+     "fuente": "gfw.alertas_integradas"
+    },
+    "geo": {
+     "entrada": [
+      {
+       "argumentos": [
+        "poligono"
+       ],
+       "tipo": "poligono",
+       "crs": "EPSG:4326",
+       "max_lado_grados": 1,
+       "requerido": true
+      }
+     ],
+     "salida": true
+    },
+    "fastmcp": {
+     "tags": [
+      "ambiente"
+     ]
+    }
+   },
+   "annotations": {
+    "idempotentHint": true,
+    "openWorldHint": true,
+    "readOnlyHint": true
+   },
+   "description": "Alertas integradas de deforestación de Global Forest Watch (GLAD-L, GLAD-S2 y RADD, de UMD/GLAD y WUR; píxel de 10 m; trópicos de 30° N a 30° S) dentro de un polígono (GeoJSON Polygon en EPSG:4326, hasta 500 vértices y 1 grado de lado) y un periodo de hasta 366 días, desde 2019 (GLAD-L, desde 2021): una fila por fecha y confianza (nominal, alta o máxima) con los píxeles de alerta y sus hectáreas. Arriba van el total de píxeles, las hectáreas y el reparto por confianza. Un píxel no es un evento (un claro de 1 ha son unos 80) y una alerta es una perturbación del bosque, no siempre deforestación. Sin alertas no quiere decir sin deforestación: las nubes tapan a los satélites ópticos. `hasta` es exclusivo. Para una región entera, gfw_alertas_deforestacion_en_zona. (Fuente: Global Forest Watch, UMD/GLAD y WUR; licencia: CC BY 4.0.)",
+   "inputSchema": {
+    "properties": {
+     "poligono": {
+      "type": "object",
+      "properties": {
+       "type": {
+        "const": "Polygon"
+       },
+       "coordinates": {
+        "type": "array",
+        "minItems": 1,
+        "description": "el borde y, si los hay, los huecos; cada anillo cierra",
+        "items": {
+         "type": "array",
+         "minItems": 4,
+         "items": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+           "type": "number"
+          },
+          "description": "[lon, lat]"
+         }
+        }
+       }
+      },
+      "required": [
+       "type",
+       "coordinates"
+      ],
+      "description": "GeoJSON Polygon en EPSG:4326 (lon, lat): hasta 500 vértices y hasta 1° de lado; con área y sin lados que se crucen. Pasar del lado da `zona_demasiado_grande`; un polígono sin área o que se cruza, `parametro_invalido` con el motivo.",
+      "x-terrnova-max-lado-grados": 1,
+      "x-terrnova-max-vertices": 500
+     },
+     "desde": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "description": "fecha AAAA-MM-DD (ej. 2026-10-23)",
+      "format": "date"
+     },
+     "hasta": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "description": "fecha AAAA-MM-DD (ej. 2026-10-23)",
+      "format": "date"
+     },
+     "geometria": {
+      "type": "boolean",
+      "default": false,
+      "description": "true: el polígono o la línea completa de cada elemento en geo_result (puede pesar cientos de KB). Sin él, cada uno sale como su envolvente (bbox); los puntos salen completos."
+     },
+     "pagina": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 1,
+      "description": "Página de `datos.elementos` (de 50 en 50, o de `por_pagina`). Si la lista pasa de lo que trae una consulta, las páginas siguen en la fuente hasta el total: recorriéndolas sale la capa entera, sin repetidos."
+     },
+     "por_pagina": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000,
+      "default": 50,
+      "description": "Elementos por página, hasta 1000: para bajar una capa entera (un visor, una app) en pocas llamadas."
+     }
+    },
+    "required": [
+     "poligono",
+     "desde",
+     "hasta"
+    ],
+    "type": "object",
+    "additionalProperties": false
+   },
+   "name": "gfw_alertas_deforestacion_en_poligono",
+   "title": "¿Cuántas alertas de deforestación hubo en este polígono (un lote, una finca) en este periodo?"
+  },
+  {
+   "_meta": {
+    "terranova": {
+     "familia": "ambiente",
+     "version": 1,
+     "creditos": 20,
+     "fuente": "umd.hansen_gfc"
+    },
+    "geo": {
+     "entrada": [
+      {
+       "argumentos": [
+        "poligono"
+       ],
+       "tipo": "poligono",
+       "crs": "EPSG:4326",
+       "max_lado_grados": 1,
+       "requerido": true
+      }
+     ],
+     "salida": true
+    },
+    "fastmcp": {
+     "tags": [
+      "ambiente"
+     ]
+    }
+   },
+   "annotations": {
+    "idempotentHint": true,
+    "openWorldHint": true,
+    "readOnlyHint": true
+   },
+   "description": "Pérdida de cobertura arbórea por año (2001–2025, en hectáreas) dentro de un polígono (GeoJSON Polygon en EPSG:4326, hasta 0,1° de lado, unos 11 km) según Hansen Global Forest Change v1.13 (UMD/GLAD; píxel de ~30 m). Cuenta solo los píxeles con cobertura arbórea del 2000 de al menos 30 % (el umbral de Global Forest Watch). Arriba van el total, el área con esa cobertura en el 2000 y la tierra del polígono. La “cobertura arbórea” incluye plantaciones: no es el bosque natural del IDEAM. Para un punto, hansen_cobertura_arborea_en_punto. (Fuente: Hansen/UMD/Google/USGS/NASA; licencia: CC BY 4.0.)",
+   "inputSchema": {
+    "properties": {
+     "poligono": {
+      "type": "object",
+      "properties": {
+       "type": {
+        "const": "Polygon"
+       },
+       "coordinates": {
+        "type": "array",
+        "minItems": 1,
+        "description": "el borde y, si los hay, los huecos; cada anillo cierra",
+        "items": {
+         "type": "array",
+         "minItems": 4,
+         "items": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+           "type": "number"
+          },
+          "description": "[lon, lat]"
+         }
+        }
+       }
+      },
+      "required": [
+       "type",
+       "coordinates"
+      ],
+      "description": "GeoJSON Polygon en EPSG:4326 (lon, lat): sin tope de vértices y hasta 0,1° de lado (unos 11 km); con área y sin lados que se crucen. Pasar del lado da `zona_demasiado_grande`; un polígono sin área o que se cruza, `parametro_invalido` con el motivo.",
+      "x-terrnova-max-lado-grados": 0.1
+     },
+     "geometria": {
+      "type": "boolean",
+      "default": false,
+      "description": "true: el polígono o la línea completa de cada elemento en geo_result (puede pesar cientos de KB). Sin él, cada uno sale como su envolvente (bbox); los puntos salen completos."
+     },
+     "pagina": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 1,
+      "description": "Página de `datos.elementos` (de 50 en 50, o de `por_pagina`). Si la lista pasa de lo que trae una consulta, las páginas siguen en la fuente hasta el total: recorriéndolas sale la capa entera, sin repetidos."
+     },
+     "por_pagina": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000,
+      "default": 50,
+      "description": "Elementos por página, hasta 1000: para bajar una capa entera (un visor, una app) en pocas llamadas."
+     }
+    },
+    "required": [
+     "poligono"
+    ],
+    "type": "object",
+    "additionalProperties": false
+   },
+   "name": "hansen_perdida_arborea_en_poligono",
+   "title": "¿Cuántas hectáreas de cobertura arbórea se perdieron cada año en este lote desde 2001?"
+  },
+  {
+   "_meta": {
+    "terranova": {
+     "familia": "ambiente",
+     "version": 1,
+     "creditos": 20,
+     "fuente": "pnn.runap"
+    },
+    "geo": {
+     "entrada": [
+      {
+       "argumentos": [
+        "poligono"
+       ],
+       "tipo": "poligono",
+       "crs": "EPSG:4326",
+       "max_lado_grados": 1,
+       "requerido": false
+      },
+      {
+       "argumentos": [
+        "corredor"
+       ],
+       "tipo": "corredor",
+       "crs": "EPSG:4326",
+       "ancho": "ancho_m",
+       "requerido": false
+      }
+     ],
+     "salida": true
+    },
+    "fastmcp": {
+     "tags": [
+      "ambiente"
+     ]
+    }
+   },
+   "annotations": {
+    "idempotentHint": true,
+    "openWorldHint": true,
+    "readOnlyHint": true
+   },
+   "description": "Áreas protegidas inscritas en el RUNAP que tocan un polígono (GeoJSON Polygon en EPSG:4326, sin tope de vértices y hasta 1 grado de lado): nombre, categoría de manejo, autoridad ambiental, área según el acto y fecha de inscripción. Sirve para un lote o una finca: toca es que comparten aunque sea un borde, no que el lote quede adentro. Cubre todo el país y todas las categorías del SINAP; un área declarada que aún no esté inscrita no aparece. Sale de la copia de Terrnova (se rehace cada dos semanas): la procedencia dice de cuándo es. (Fuente: PNN; licencia: CC BY-SA 4.0.) Para una vía, una línea de transmisión o un ducto: en lugar de `poligono`, `corredor` (GeoJSON LineString) y `ancho_m`, el ancho TOTAL en metros (la mitad a cada lado; “a 500 m de la línea” es 1000).",
+   "inputSchema": {
+    "properties": {
+     "poligono": {
+      "type": "object",
+      "properties": {
+       "type": {
+        "const": "Polygon"
+       },
+       "coordinates": {
+        "type": "array",
+        "minItems": 1,
+        "description": "el borde y, si los hay, los huecos; cada anillo cierra",
+        "items": {
+         "type": "array",
+         "minItems": 4,
+         "items": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+           "type": "number"
+          },
+          "description": "[lon, lat]"
+         }
+        }
+       }
+      },
+      "required": [
+       "type",
+       "coordinates"
+      ],
+      "description": "GeoJSON Polygon en EPSG:4326 (lon, lat): sin tope de vértices y hasta 1° de lado; con área y sin lados que se crucen. Pasar del lado da `zona_demasiado_grande`; un polígono sin área o que se cruza, `parametro_invalido` con el motivo.",
+      "x-terrnova-max-lado-grados": 1
+     },
+     "geometria": {
+      "type": "boolean",
+      "default": false,
+      "description": "true: el polígono o la línea completa de cada elemento en geo_result (puede pesar cientos de KB). Sin él, cada uno sale como su envolvente (bbox); los puntos salen completos."
+     },
+     "pagina": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 1,
+      "description": "Página de `datos.elementos` (de 50 en 50, o de `por_pagina`). Si la lista pasa de lo que trae una consulta, las páginas siguen en la fuente hasta el total: recorriéndolas sale la capa entera, sin repetidos."
+     },
+     "por_pagina": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000,
+      "default": 50,
+      "description": "Elementos por página, hasta 1000: para bajar una capa entera (un visor, una app) en pocas llamadas."
+     },
+     "corredor": {
+      "type": "object",
+      "properties": {
+       "type": {
+        "const": "LineString"
+       },
+       "coordinates": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 500,
+        "items": {
+         "type": "array",
+         "minItems": 2,
+         "maxItems": 2,
+         "items": {
+          "type": "number"
+         },
+         "description": "[lon, lat]"
+        }
+       }
+      },
+      "required": [
+       "type",
+       "coordinates"
+      ],
+      "description": "En lugar de `poligono`: el eje de una vía, una línea de transmisión o un ducto, como GeoJSON LineString en EPSG:4326 (lon, lat), de 2 a 500 vértices. Va con `ancho_m`. Se consulta el polígono del corredor, que debe caber en 1° de lado.",
+      "x-terrnova-max-vertices": 500,
+      "x-terrnova-max-lado-grados": 1.0
+     },
+     "ancho_m": {
+      "type": "number",
+      "minimum": 1.0,
+      "maximum": 10000.0,
+      "description": "Con `corredor`: el ancho TOTAL del corredor en metros, centrado en la línea (la mitad a cada lado). “A 500 m de la línea” es 1000."
+     }
+    },
+    "required": [],
+    "type": "object",
+    "additionalProperties": false
+   },
+   "name": "pnn_areas_protegidas_en_poligono",
+   "title": "¿Qué áreas protegidas del RUNAP tocan este polígono?"
+  },
+  {
+   "_meta": {
+    "terranova": {
+     "familia": "ambiente",
+     "version": 3,
+     "creditos": 10,
+     "fuente": "ant.consejos_comunitarios"
+    },
+    "geo": {
+     "entrada": [
+      {
+       "argumentos": [
+        "lon",
+        "lat"
+       ],
+       "tipo": "punto",
+       "crs": "EPSG:4326",
+       "requerido": true
+      }
+     ],
+     "salida": true
+    },
+    "fastmcp": {
+     "tags": [
+      "ambiente"
+     ]
+    }
+   },
+   "annotations": {
+    "idempotentHint": true,
+    "openWorldHint": true,
+    "readOnlyHint": true
+   },
+   "description": "Consejo comunitario titulado por la ANT (territorio colectivo de comunidades negras, Ley 70 de 1993) que contiene un punto: nombre, departamento y municipio (código DIVIPOLA y su nombre en `*_significado`; la ANT anota un solo municipio aunque el territorio cruce varios), último acto administrativo y área. Solo títulos formalizados; las solicitudes en trámite no están. Para resguardos indígenas, ant_resguardos_en_punto. Para un lote, ant_consejos_comunitarios_en_poligono. Con `geometria` sale el polígono completo. Sale de la copia de Terrnova: la procedencia dice de cuándo es. (Fuente: ANT; licencia: CC BY-SA 4.0.)",
+   "inputSchema": {
+    "properties": {
+     "lon": {
+      "type": "number",
+      "minimum": -180,
+      "maximum": 180,
+      "description": "Longitud EPSG:4326"
+     },
+     "lat": {
+      "type": "number",
+      "minimum": -90,
+      "maximum": 90,
+      "description": "Latitud EPSG:4326"
+     },
+     "geometria": {
+      "type": "boolean",
+      "default": false,
+      "description": "true: el polígono o la línea completa de cada elemento en geo_result (puede pesar cientos de KB). Sin él, cada uno sale como su envolvente (bbox); los puntos salen completos."
+     }
+    },
+    "required": [
+     "lon",
+     "lat"
+    ],
+    "type": "object",
+    "additionalProperties": false
+   },
+   "name": "ant_consejos_comunitarios_en_punto",
+   "title": "¿En qué territorio colectivo de comunidades negras (consejo comunitario titulado) cae este punto?"
+  },
+  {
+   "_meta": {
+    "terranova": {
+     "familia": "ambiente",
+     "version": 1,
+     "creditos": 20,
+     "fuente": "ant.consejos_comunitarios"
+    },
+    "geo": {
+     "entrada": [
+      {
+       "argumentos": [
+        "bbox"
+       ],
+       "tipo": "bbox",
+       "crs": "EPSG:4326",
+       "requerido": true
+      }
+     ],
+     "salida": true
+    },
+    "fastmcp": {
+     "tags": [
+      "ambiente"
+     ]
+    }
+   },
+   "annotations": {
+    "idempotentHint": true,
+    "openWorldHint": true,
+    "readOnlyHint": true
+   },
+   "description": "Consejos comunitarios titulados por la ANT (territorios colectivos de comunidades negras, Ley 70 de 1993) que se cruzan con un rectángulo (bbox en EPSG:4326): nombre, departamento y municipio (código DIVIPOLA y su nombre en `*_significado`), último acto administrativo y área según los actos. Van del más grande al más pequeño; arriba, el total. Sirve para pintar la capa: las listas largas siguen por páginas y, con `geometria`, los polígonos salen simplificados a unos 55 m (enteros, por punto o por polígono). Para un lote, mejor ant_consejos_comunitarios_en_poligono. Solo títulos formalizados. Sale de la copia de Terrnova: la procedencia dice de cuándo es. (Fuente: ANT; licencia: CC BY-SA 4.0.)",
+   "inputSchema": {
+    "properties": {
+     "bbox": {
+      "type": "array",
+      "items": {
+       "type": "number"
+      },
+      "minItems": 4,
+      "maxItems": 4,
+      "description": "[lon_min, lat_min, lon_max, lat_max] EPSG:4326"
+     },
+     "geometria": {
+      "type": "boolean",
+      "default": false,
+      "description": "true: el polígono o la línea completa de cada elemento en geo_result (puede pesar cientos de KB). Sin él, cada uno sale como su envolvente (bbox); los puntos salen completos."
+     },
+     "pagina": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 1,
+      "description": "Página de `datos.elementos` (de 50 en 50, o de `por_pagina`). Si la lista pasa de lo que trae una consulta, las páginas siguen en la fuente hasta el total: recorriéndolas sale la capa entera, sin repetidos."
+     },
+     "por_pagina": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000,
+      "default": 50,
+      "description": "Elementos por página, hasta 1000: para bajar una capa entera (un visor, una app) en pocas llamadas."
+     }
+    },
+    "required": [
+     "bbox"
+    ],
+    "type": "object",
+    "additionalProperties": false
+   },
+   "name": "ant_consejos_comunitarios_en_zona",
+   "title": "¿Qué territorios colectivos de comunidades negras (consejos comunitarios titulados) hay en esta zona?"
+  },
+  {
+   "_meta": {
+    "terranova": {
+     "familia": "ambiente",
+     "version": 1,
+     "creditos": 5,
+     "fuente": "ant.consejos_comunitarios"
+    },
+    "geo": {
+     "entrada": [
+      {
+       "argumentos": [
+        "municipio_divipola"
+       ],
+       "tipo": "divipola",
+       "requerido": false
+      },
+      {
+       "argumentos": [
+        "divipolas"
+       ],
+       "tipo": "divipola",
+       "lista": true,
+       "max_items": 20,
+       "requerido": false
+      }
+     ],
+     "salida": true
+    },
+    "fastmcp": {
+     "tags": [
+      "ambiente"
+     ]
+    }
+   },
+   "annotations": {
+    "idempotentHint": true,
+    "openWorldHint": true,
+    "readOnlyHint": true
+   },
+   "description": "Consejos comunitarios titulados (territorios colectivos de comunidades negras) que la ANT anota en un municipio (código DIVIPOLA de 5 dígitos): nombre, último acto administrativo y área según los actos. Arriba, el total y la suma de sus áreas. La ANT anota un solo municipio por territorio: uno que cruza varios sale solo en el anotado. Para todo lo que toca el municipio, use ant_consejos_comunitarios_en_zona o ant_consejos_comunitarios_en_poligono. Con `geometria`, los polígonos salen simplificados a unos 55 m (enteros, por punto o por polígono). Sale de la copia de Terrnova: la procedencia dice de cuándo es. (Fuente: ANT; licencia: CC BY-SA 4.0.)",
+   "inputSchema": {
+    "properties": {
+     "municipio_divipola": {
+      "type": "string",
+      "pattern": "^([0-9]{5}|[A-Za-zÁÉÍÓÚÜÑáéíóúüñ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ .,-]{0,99})$",
+      "description": "código DIVIPOLA del municipio (5 dígitos, con el cero inicial) o su nombre; si varios se llaman igual, con el departamento: “San Andrés, Santander” (ej. 25175)"
+     },
+     "geometria": {
+      "type": "boolean",
+      "default": false,
+      "description": "true: el polígono o la línea completa de cada elemento en geo_result (puede pesar cientos de KB). Sin él, cada uno sale como su envolvente (bbox); los puntos salen completos."
+     },
+     "pagina": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 1,
+      "description": "Página de `datos.elementos` (de 50 en 50, o de `por_pagina`). Si la lista pasa de lo que trae una consulta, las páginas siguen en la fuente hasta el total: recorriéndolas sale la capa entera, sin repetidos."
+     },
+     "por_pagina": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000,
+      "default": 50,
+      "description": "Elementos por página, hasta 1000: para bajar una capa entera (un visor, una app) en pocas llamadas."
+     },
+     "divipolas": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "pattern": "^([0-9]{5}|[A-Za-zÁÉÍÓÚÜÑáéíóúüñ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ .,-]{0,99})$"
+      },
+      "minItems": 1,
+      "maxItems": 20,
+      "description": "En vez de `municipio_divipola`: hasta 20 municipios (código DIVIPOLA de 5 dígitos o nombre) en una sola llamada, para compararlos. Cobra los créditos de la herramienta por cada municipio. La respuesta trae `datos.por_municipio`, con el estado de cada uno: encontrado, no_encontrado (la fuente no tiene datos) o no_se_pudo (no respondió)."
+     }
+    },
+    "required": [],
+    "type": "object",
+    "additionalProperties": false
+   },
+   "name": "ant_consejos_comunitarios_municipio",
+   "title": "¿Qué consejos comunitarios titulados anota la ANT en este municipio?"
+  }
+ ]
+}

@@ -145,6 +145,9 @@ class GraphState(TypedDict):
     # S2.5: LayerRef (dump) del dataset que produjo una capacidad ws_* del
     # workspace; query.py lo entrega tal cual en vez de re-materializar.
     result_layer_ref: dict | None
+    # Las capas vectoriales que el turno añadió al mapa ANTES de la de `result_layer_ref`, en orden
+    # ({layer_ref, symbology}): el slot guarda solo la última (bucle_react.apartar_capa_previa).
+    capas_previas: list | None
 
     # Fuente de datos activa (para evitar confusión entre interno/externo)
     active_data_source: str                # "internal", "external", "none"
@@ -289,6 +292,7 @@ def _turno_vacio() -> dict[str, Any]:
         "external_source_url": None,
         "external_imagery": None,
         "analiticos": None,  # cada turno empieza sin resultados analíticos
+        "capas_previas": None,  # ni con capas de pasos anteriores
         "map_commands": None,
         # Resultados de PythonAgent
         "python_code": None,

@@ -46,6 +46,13 @@ async def send_approval_request(session_id: str, approval_data: dict):
     )
 
 
+async def send_approval_closed(session_id: str, cierre: dict) -> None:
+    """La solicitud de aprobación ya no espera respuesta (expiró, se respondió por otra vía o se
+    detuvo el turno): el cliente cierra su panel. Mismo canal que `send_approval_request`."""
+    await _ws().connection_manager.send_message(
+        session_id, WSMessage(type=WSMessageType.APPROVAL_CLOSED, data=cierre))
+
+
 async def send_retry_started(
     session_id: str,
     agent: str,

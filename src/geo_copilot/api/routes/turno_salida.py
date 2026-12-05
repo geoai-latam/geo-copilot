@@ -187,6 +187,29 @@ def recordar_en_sesion(context: Any, result: dict, layer_ref: dict | None) -> No
 
     _recordar_datos_externos(context, result, layer_ref)
 
+async def _previas_dibujables(result: dict, session_id: str, layer_ref: dict | None) -> list[dict]:
+    """Las capas vectoriales anteriores del turno con cómo dibujarlas: teselas si es grande (como la
+    activa, S2.3) o su GeoJSON del workspace. Una que no se puede leer se registra y no tumba el turno."""
+    from geo_copilot.api.dependencies import get_app_state
+    from geo_copilot.api.routes.workspace import teselas_de
+    from geo_copilot.platform.artefactos import capas_previas_unicas
+
+    previas = capas_previas_unicas(result.get("capas_previas"), layer_ref)
+    store = get_app_state().dataset_store if previas else None
+    tope = get_settings().workspace_inline_max_features
+    dibujables = []
+    for p in previas:
+        ref = p["layer_ref"]
+        tiles, inline = teselas_de(session_id, ref), None
+        if tiles is None and store is not None:
+            try:
+                inline = await store.to_geojson(session_id, ref["id"], limit=tope)
+            except Exception:  # el workspace nunca rompe una respuesta
+                logger.warning(f"[Query] la capa {ref['id']} del turno no se pudo leer del workspace", exc_info=True)
+        dibujables.append({**p, "tiles": tiles, "inline": inline})
+    return dibujables
+
+
 async def _artefactos(result: dict, t: Turno, *, layer_ref: dict | None, tiles: Any, results_data: Any,
                       row_count: int) -> tuple[list, Any, dict]:
     """(artefactos, datos_recortados, result). F4: la respuesta son artefactos del contrato (el
@@ -212,7 +235,8 @@ async def _artefactos(result: dict, t: Turno, *, layer_ref: dict | None, tiles: 
     artefactos = construir_artefactos(
         # el mapa de ESTA petición: el resultado del grafo no lo trae (V5: la capa con un
         # campo nuevo se añadía encima en vez de actualizarse en su sitio)
-        {**result, "data": datos_recortados, "map_context": result.get("map_context") or map_context_dict},
+        {**result, "data": datos_recortados, "map_context": result.get("map_context") or map_context_dict,
+         "capas_previas_dibujables": await _previas_dibujables(result, t.session_id, layer_ref)},
         layer_ref=layer_ref, tiles=tiles,
         target_layer_id=result.get("target_layer_id") or active_layer_id, row_count=row_count,
     )

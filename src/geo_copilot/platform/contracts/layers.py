@@ -209,7 +209,8 @@ class Provenance(Strict):
     produced_at: datetime
     sql: str | None = None
     code: str | None = None
-    source_version: str | None = None  # escena, versión del servicio, fecha del dataset
+    #: de dónde salen los datos según quien los sirve: fuente, licencia, escena, versión o fecha
+    source_version: str | None = None
     edits: list[ProvenanceEdit] = Field(default_factory=list)
 
 

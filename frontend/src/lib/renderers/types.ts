@@ -61,8 +61,9 @@ export type OpacidadPaint = [StyleLayerSpec['type'], PropiedadPintura, number]
 export interface Renderer {
   kind: RendererKind
   buildSpecs(layer: MapLayer, ctx: RenderCtx): MapSpecs
-  /** [tipo de capa de estilo, propiedad, valor] para aplicar la opacidad de la capa. */
-  opacityPaint(layer: MapLayer): OpacidadPaint[]
+  /** [tipo de capa de estilo, propiedad, valor] para aplicar la opacidad de la capa; `poligonosVisibles`
+   * = capas de polígonos con relleno que se ven a la vez (el relleno por defecto baja con ellas). */
+  opacityPaint(layer: MapLayer, poligonosVisibles?: number): OpacidadPaint[]
   bounds(layer: MapLayer): BBox | null
   legend(layer: MapLayer): LegendSpec | null
   panelRow(layer: MapLayer): PanelRow
