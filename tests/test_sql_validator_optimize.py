@@ -36,3 +36,11 @@ def test_ya_simplificado_no_se_toca():
     out = _opt(sql)
     # No debe doble-envolver.
     assert out.count("ST_Simplify") == 1
+
+
+def test_un_sql_que_solo_es_comentario_queda_tal_cual():
+    # demo 2026-12-05: el generador explica en un comentario que la BD no tiene el dato; con el LIMIT
+    # pegado, el intento lo trataba como SQL roto en vez de como su explicación
+    sql = "-- La BD interna no tiene ninguna tabla con el valor de referencia del m²;\n-- solo hay lotes."
+    assert _opt(sql) == sql
+    assert _opt(sql + "\n;") == sql + "\n;"
