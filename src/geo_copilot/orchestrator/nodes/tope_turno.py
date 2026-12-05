@@ -42,13 +42,25 @@ async def correr(bucle: BucleReAct) -> None:
     """Los pasos del turno hasta `answer`, el circuit-breaker o el reloj; luego, si hace falta,
     la respuesta con lo consultado."""
     while not bucle.breaker.tripped:
-        t0 = time.monotonic()
+        t0, espera0 = time.monotonic(), _espera_humana_s()
         if not await bucle.paso():
             break
-        if motivo := sin_tiempo_para_otro_paso(time.monotonic() - t0):
+        # lo que el paso esperó a una persona (una aprobación) no predice lo que tardará el siguiente:
+        # con ~3 min de espera para elegir una capa de ArcGIS, el turno se cerraba «sin tiempo» con la
+        # mitad de lo pedido sin consultar (demo 2026-12-05, acto 3); el plazo ya reserva esa espera
+        computo_s = max(0.0, time.monotonic() - t0 - (_espera_humana_s() - espera0))
+        if motivo := sin_tiempo_para_otro_paso(computo_s):
             bucle.motivo_tope = motivo
             break
     await responder_al_tope(bucle)
+
+
+def _espera_humana_s() -> float:
+    """Los segundos que el turno lleva esperando a una persona (0 fuera de un turno observado)."""
+    from geo_copilot.platform.observabilidad import espera_del_turno
+
+    espera = espera_del_turno()
+    return espera.segundos if espera is not None else 0.0
 
 
 def nota_del_tope(motivo: str) -> str:
