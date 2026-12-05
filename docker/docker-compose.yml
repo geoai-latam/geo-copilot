@@ -487,6 +487,10 @@ services:
       - LUGARES_MCP_KEYS=${LUGARES_MCP_KEYS:?define LUGARES_MCP_KEYS (JSON) en .env - ver .env.example}
       - LUGARES_NOMINATIM_URL=${LUGARES_NOMINATIM_URL:-https://nominatim.openstreetmap.org}
       - LUGARES_USER_AGENT=${LUGARES_USER_AGENT:-geo-copilot/1.0 (lugares-mcp)}
+      # direcciones (lugares_direccion): esri (por defecto) o nominatim; la clave de ArcGIS es opcional
+      - LUGARES_DIRECCIONES_PROVEEDOR=${LUGARES_DIRECCIONES_PROVEEDOR:-esri}
+      - LUGARES_ARCGIS_API_KEY=${LUGARES_ARCGIS_API_KEY:-}
+      - LUGARES_ESRI_FOR_STORAGE=${LUGARES_ESRI_FOR_STORAGE:-false}
     tmpfs:
       - /tmp:size=32m,uid=10007
     networks:

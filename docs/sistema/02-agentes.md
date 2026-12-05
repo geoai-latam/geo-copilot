@@ -154,8 +154,9 @@ la conversación. Cada `tool_call` se despacha con
 `react_tools.dispatch_tool()`, que **reusa los mismos nodos clásicos** (gis,
 python, symbology, data) — así el bucle hereda gratis el HITL, la
 auto-corrección y el juez de resultados vacíos. Un `CircuitBreaker`
-(`react_max_tool_calls`, default 8) acota el bucle y cierra con un mensaje
-honesto si se pasa. Todo queda auditado en `decision_trace`.
+(`react_max_tool_calls`, default 20) acota el bucle; al saltar (o si el
+turno se queda sin tiempo) el modelo responde con lo ya consultado y dice qué
+quedó sin consultar. Todo queda auditado en `decision_trace`.
 
 > **Precisión sobre el disparador.** La puerta de entrada a
 > `agent_loop`/`planner` en `orchestrator/graph.py` es simplemente

@@ -26,9 +26,11 @@ from geo_copilot.orchestrator.capacidades_operaciones import (
     _join,
     _medir,
     _overlay,
+    _simplificar,
 )
 from geo_copilot.orchestrator.layer_resolution import capa_de_dataset, copia_de_capa_actualizada
 from geo_copilot.platform.capabilities import Capability, ToolOutcome
+from geo_copilot.platform.mcp.referencias import LUGAR_NOMBRADO
 from geo_copilot.platform.workspace.context import store_actual
 
 logger = get_logger(__name__)
@@ -43,7 +45,7 @@ _DATASET = {
     "`seleccion` (solo lo seleccionado en el mapa), `punto` (el punto marcado AHORA; si el mapa no tiene "
     "PUNTO MARCADO, el «aquí» del usuario no está en el mapa: pídelo con `request_map_input`), `viewport` (la zona "
     "visible), `dibujo` (lo último que DIBUJÓ el usuario), el id de un dataset del workspace (`ds_…` de 'DATASETS DEL WORKSPACE') "
-    "o el [id] de la capa en 'CAPAS EN EL MAPA' si trae dataset.",
+    "o el [id] de la capa en 'CAPAS EN EL MAPA' si trae dataset. " + LUGAR_NOMBRADO,
 }
 
 
@@ -315,6 +317,24 @@ ESPACIALES: tuple[Capability, ...] = (
         executor=_buffer, available=_hay_workspace, geo_inputs={"dataset": _CAPA},
         blurb="buffer de N metros exacto sobre un dataset (+ área total).",
         risk="compute", step=("agent_loop", "Buffer métrico en el workspace"),
+    ),
+    Capability(
+        id="core.simplify", tool_name="ws_simplify",
+        description=(
+            "Simplifica un dataset del workspace lo MENOS posible para que quepa en `max_vertices` "
+            "vértices (p. ej. cuando un servicio rechaza una geometría por tener demasiados). Crea un "
+            "dataset nuevo y la capa original queda intacta; devuelve la tolerancia usada (m), los "
+            "vértices antes/después y cuánto cambió el área. Es un paso de cálculo como un buffer: "
+            "no hace falta preguntarle al usuario antes; úsalo, sigue con la capa nueva y di en la "
+            "respuesta esas cifras."
+        ),
+        parameters=_params({
+            "dataset": _DATASET,
+            "max_vertices": {"type": "integer", "description": "Tope de vértices de toda la capa (≥ 4)."},
+        }, ["dataset", "max_vertices"]),
+        executor=_simplificar, available=_hay_workspace, geo_inputs={"dataset": _CON_TAMANO},
+        blurb="simplifica una capa lo mínimo para caber en N vértices (+ tolerancia y cambio de área).",
+        risk="compute", step=("agent_loop", "Simplificando la geometría"),
     ),
     Capability(
         id="core.overlay", tool_name="ws_overlay",

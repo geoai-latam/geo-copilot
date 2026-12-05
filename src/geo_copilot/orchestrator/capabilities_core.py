@@ -206,6 +206,11 @@ def _muchas_tools_mcp(graph: Any) -> bool:
     return hay_demasiadas(graph, get_settings().mcp_tools_umbral)
 
 
+#: más decimales que esto solo salen de una división que no termina; entonces se muestra con _DECIMALES_LEGIBLES
+_DECIMALES_EXACTOS = 12
+_DECIMALES_LEGIBLES = 4
+
+
 async def _calcular(graph: Any, working: dict, args: dict) -> ToolOutcome:
     import json
 
@@ -216,10 +221,16 @@ async def _calcular(graph: Any, working: dict, args: dict) -> ToolOutcome:
         valor = calcular(expresion)
     except ErrorDeCalculo as exc:
         return ToolOutcome(f"No se pudo calcular «{expresion[:200]}»: {exc}", success=False)
-    return ToolOutcome(json.dumps({
-        "expresion": expresion, "resultado": format(valor.normalize(), "f"),
-        "resultado_en_formato_colombiano": en_formato_colombiano(valor),
-    }, ensure_ascii=False), success=True)
+    exacto = format(valor.normalize(), "f")
+    hechos = {"expresion": expresion, "resultado": exacto}
+    if len(exacto.partition(".")[2]) > _DECIMALES_EXACTOS:
+        # una división que no termina llena la precisión de Decimal (46,946065688000009936…): el texto para
+        # el usuario va redondeado y se dice; el valor completo sigue en `resultado`
+        hechos["resultado_en_formato_colombiano"] = en_formato_colombiano(round(valor, _DECIMALES_LEGIBLES))
+        hechos["redondeo"] = f"la división no es exacta: redondeado a {_DECIMALES_LEGIBLES} decimales"
+    else:
+        hechos["resultado_en_formato_colombiano"] = en_formato_colombiano(valor)
+    return ToolOutcome(json.dumps(hechos, ensure_ascii=False), success=True)
 
 
 async def _find_tools(graph: Any, working: dict, args: dict) -> ToolOutcome:
@@ -241,8 +252,9 @@ CORE: tuple[Capability, ...] = (
                       "description": "Nombres exactos a activar (p. ej. «srv__ruta»), del catálogo."},
             "query": {"type": "string", "description": "Qué quieres hacer, en palabras del dominio "
                       "(p. ej. «índice de vegetación por polígono», «ruta más corta entre dos puntos»)."},
-            "limit": {"type": "integer", "minimum": 1, "maximum": 10,
-                      "description": "Cuántas candidatas activar por `query` (por defecto 6)."},
+            "limit": {"type": "integer", "minimum": 1,
+                      "description": "Cuántas candidatas distintas activar por `query` (sin él, el valor por "
+                                     "defecto del núcleo; el resultado dice si se recortó a su máximo)."},
         }, []),
         executor=_find_tools,
         blurb="activar herramientas de los servicios conectados (por nombre del catálogo o buscando).",
@@ -262,8 +274,11 @@ CORE: tuple[Capability, ...] = (
                           "separador de miles: «984.143 + 562.444 + 1413.931», «round(31 / 74 * 100, 1)»."},
         }, ["expresion"]),
         executor=_calcular,
-        blurb="hacer una cuenta exacta con números que ya tienes (sumas, porcentajes, promedios).",
-        risk="compute",
+        blurb="hacer una cuenta exacta con números que ya tienes (sumas, totales, porcentajes, promedios).",
+        # Riesgo `read`, no `compute`: es aritmética sobre cifras que ya están en la conversación, sin
+        # datos, costo ni efectos. Con `compute` (el de buffer o el sandbox) a un visor se le denegaba
+        # —«están denegadas todas las herramientas de ese riesgo»— y el modelo sumaba de memoria.
+        risk="read",
         step=("agent_loop", "Haciendo la cuenta"),
     ),
     Capability(
@@ -426,8 +441,11 @@ def ensure_core() -> None:
     # FH.1: operar el mapa compartido (zoom, visibilidad, opacidad, orden…).
     from geo_copilot.orchestrator.capabilities_mapa import MAPA
 
+    # Salidas: preparar la descarga de una capa (formato y sistema de referencia).
+    from geo_copilot.orchestrator.capabilities_salidas import SALIDAS
+
     reg = registry()
-    for cap in (*CORE, *ESPACIALES, *MAPA):
+    for cap in (*CORE, *ESPACIALES, *MAPA, *SALIDAS):
         if reg.get(cap.tool_name) is None:
             reg.register(cap)
 

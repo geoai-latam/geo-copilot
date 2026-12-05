@@ -196,7 +196,7 @@ async def test_viewport_es_la_zona_visible():
 async def test_teselas_y_estadisticas_de_un_g2_van_al_mapa_y_a_la_tabla(monkeypatch):
     from geo_copilot.platform.mcp.hub import _materializar
 
-    cfg = SimpleNamespace(id="imagery", tiles=SimpleNamespace(prefixes=["/tiles/"]))
+    cfg = SimpleNamespace(id="imagery", tiles=SimpleNamespace(prefixes=["/tiles/"]), trust="trusted")
     gr = {"geo_result": "1", "facts": {"scene": {"id": "S2"}}, "artifacts": [
         {"kind": "raster_tiles", "name": "NDVI 2026-01-10", "tiles": "/tiles/S2/{z}/{x}/{y}.png?rescale=0,1",
          "bounds": [-74.2, 4.5, -74.0, 4.7]},
@@ -615,3 +615,197 @@ async def test_un_error_con_codigo_del_kit_es_un_fallo():
                        esquema={"type": "object", "properties": {}})
     out = await h.ejecutar_tool(hub, cfg, "q", est, {"session_id": "s"}, {})
     assert out.success is False and "HTTP 503" in out.observation
+
+
+_POLIGONO_GEOJSON = {"type": "object", "required": ["type", "coordinates"],
+                     "properties": {"type": {"const": "Polygon"}, "coordinates": {"type": "array"}}}
+
+
+def test_un_argumento_geojson_sin_meta_geo_se_pide_como_referencia():
+    """Navegador 2026-11-02: un servicio remoto pedía `poligono` GeoJSON sin `_meta.geo` y el LLM lo
+    escribía a mano (un punto repetido, un rectángulo a ojo): «áreas protegidas a 5 km» dio 0 de 2."""
+    from geo_copilot.platform.mcp.hub import _esquema_con_referencias, geo_inferido
+
+    esquema = {"type": "object", "properties": {"poligono": _POLIGONO_GEOJSON, "pagina": {"type": "integer"}}}
+    geo = geo_inferido(esquema)
+    assert geo == {"inputs": {"poligono": {"accepts": ["geojson_geometry"], "types": ["Polygon"]}}}
+    visto = _esquema_con_referencias(esquema, geo["inputs"])
+    assert visto["properties"]["poligono"]["type"] == "string"
+    assert visto["properties"]["pagina"] == {"type": "integer"}
+    # sin un objeto con type+coordinates no se infiere nada
+    assert geo_inferido({"type": "object", "properties": {"zona": {"type": "object"}}}) == {}
+
+
+@pytest.mark.asyncio
+async def test_la_capa_llega_como_una_geometria_del_tipo_que_pide_el_servicio():
+    est = SimpleNamespace(geo={"inputs": {"poligono": {"accepts": ["geojson_geometry"], "types": ["Polygon"]}}})
+    cuadro = lambda x: [[[x, 0], [x + 1, 0], [x + 1, 1], [x, 1], [x, 0]]]  # noqa: E731
+    capa = lambda *partes: {"data": {"type": "FeatureCollection", "features": [  # noqa: E731
+        {"type": "Feature", "properties": {}, "geometry": {"type": "Polygon", "coordinates": p}} for p in partes]}}
+    working = {"map_layers": {"buffer": capa(cuadro(0)), "dos": capa(cuadro(0), cuadro(5))}}
+    args, problema = await _resolver_geo(est, working, {"poligono": "buffer"})
+    assert problema is None and args["poligono"]["type"] == "Polygon"
+    assert len(args["poligono"]["coordinates"][0]) == 5  # el anillo real, no un punto repetido
+    # dos partes separadas no caben en un Polygon: se dice, no se inventa una envolvente
+    _, problema = await _resolver_geo(est, working, {"poligono": "dos"})
+    assert problema and "2 partes" in problema
+    # si el servicio acepta MultiPolygon, un polígono suelto se envuelve
+    est.geo["inputs"]["poligono"]["types"] = ["MultiPolygon"]
+    args, _ = await _resolver_geo(est, working, {"poligono": "buffer"})
+    assert args["poligono"]["type"] == "MultiPolygon"
+
+
+def test_el_eco_de_la_geometria_que_puso_el_nucleo_no_llena_la_observacion():
+    """Navegador 2026-11-02: `entrada.poligono` traía el buffer entero y el agente no veía las áreas."""
+    from geo_copilot.platform.mcp.ejecucion import _sin_eco_geo
+
+    anillo = [[x / 100, 0] for x in range(200)]
+    sc = {"entrada": {"poligono": {"type": "Polygon", "coordinates": [anillo]}, "pagina": 1},
+          "zona_usada": {"valor": {"type": "Polygon", "coordinates": [[[round(x, 3), y] for x, y in anillo]]}},
+          "datos": [{"nombre": "El Sauce", "geometry": {"type": "Polygon", "coordinates": [anillo[:5]]}}]}
+    limpio = _sin_eco_geo(sc, {("Polygon", 200)})
+    assert limpio["entrada"]["poligono"] == "[geometría Polygon de 200 vértices que puso el núcleo]"
+    assert limpio["zona_usada"]["valor"] == limpio["entrada"]["poligono"]  # el eco redondeado también
+    assert limpio["entrada"]["pagina"] == 1 and limpio["datos"] == sc["datos"]  # lo hallado, intacto
+    assert _sin_eco_geo(sc, set()) is sc
+    # lo que se envió viene de shapely (tuplas): su firma es la misma que la del eco en JSON
+    from shapely.geometry import Polygon, mapping
+
+    from geo_copilot.platform.mcp.ejecucion import _firma
+
+    enviado = mapping(Polygon([(x / 100, 0) for x in range(199)] + [(1, 1)]))
+    assert isinstance(enviado["coordinates"], tuple) and _firma(enviado) == ("Polygon", 201)  # el LLM no pasó referencias: la respuesta va tal cual
+
+
+_BBOX_TERRNOVA = {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4,
+                  "description": "[lon_min, lat_min, lon_max, lat_max] EPSG:4326"}
+
+
+def test_un_bbox_sin_meta_geo_se_pide_como_referencia():
+    """Navegador 2026-11-03: «X a menos de N km de Y» contra un `*_en_zona` que pide `bbox` sin `_meta.geo`:
+    el LLM escribía el rectángulo a mano (el del municipio, uno mínimo en el punto) y N se perdía."""
+    from geo_copilot.platform.mcp.hub import _esquema_con_referencias, geo_inferido
+
+    esquema = {"type": "object", "properties": {"bbox": _BBOX_TERRNOVA, "pagina": {"type": "integer"}}}
+    geo = geo_inferido(esquema)
+    assert geo == {"inputs": {"bbox": {"accepts": ["bbox"]}}}
+    visto = _esquema_con_referencias(esquema, geo["inputs"])["properties"]["bbox"]
+    assert visto["type"] == "string" and "RECTÁNGULO" in visto["description"]
+    # un arreglo de números que no se llama bbox, o un bbox que no cabe en 4, no es una zona
+    assert geo_inferido({"properties": {"rgba": _BBOX_TERRNOVA}}) == {}
+    assert geo_inferido({"properties": {"bbox": {**_BBOX_TERRNOVA, "minItems": 6, "maxItems": 6}}}) == {}
+    # opcional, en la forma usual de Pydantic/FastMCP, sigue siendo un bbox
+    assert geo_inferido({"properties": {"bbox": {"anyOf": [_BBOX_TERRNOVA, {"type": "null"}]}}}) == geo
+    assert geo_inferido({"properties": {"bbox": {**_BBOX_TERRNOVA, "type": ["array", "null"]}}}) == geo
+    assert geo_inferido({"properties": {"bbox": {"anyOf": [_BBOX_TERRNOVA, {"type": "string"}]}}}) == {}
+    # un servidor propio que declara bbox + layer_ref también recibe solo el rectángulo: se le dice igual
+    propio = _esquema_con_referencias(esquema, {"bbox": {"accepts": ["bbox", "layer_ref"]}})["properties"]["bbox"]
+    assert "RECTÁNGULO" in propio["description"]
+    forma = _esquema_con_referencias(esquema, {"bbox": {"accepts": ["geometry", "bbox"]}})["properties"]["bbox"]
+    assert "RECTÁNGULO" not in forma["description"]
+
+
+@pytest.mark.asyncio
+async def test_el_servicio_recibe_el_rectangulo_del_buffer_no_el_del_llm():
+    """El radio llega: con la capa del buffer de 5 km, el servicio recibe SU rectángulo (≈ ±0,045°)."""
+    from shapely.geometry import Point, mapping
+
+    from geo_copilot.platform.mcp import hub as h
+
+    enviados: list[dict] = []
+
+    class Con:
+        async def call_tool(self, tool, args):
+            enviados.append(args)
+            return SimpleNamespace(content=[], isError=False, structuredContent={"datos": {"total": 2}})
+
+    cfg = _config("http://x/mcp").servers[0]
+    hub = McpHub(McpConfig.model_validate({"servers": []}))
+    hub.conexiones = {cfg.id: Con()}
+    esquema = {"type": "object", "properties": {"bbox": _BBOX_TERRNOVA}, "required": ["bbox"]}
+    est = h.EstadoTool(cfg.id, "areas_en_zona", f"{cfg.id}__areas_en_zona", True, None, "read", "h",
+                       h.geo_inferido(esquema), esquema=esquema)
+    circulo = mapping(Point(-74.0, 4.86).buffer(5000 / 111_320, quad_segs=64))
+    working = {"session_id": "s", "map_layers": {"buf": {"data": {"type": "FeatureCollection", "features": [
+        {"type": "Feature", "properties": {}, "geometry": circulo}]}}}}
+    out = await h.ejecutar_tool(hub, cfg, "areas_en_zona", est, working, {"bbox": "buf"})
+    assert out.success, out.observation
+    x0, y0, x1, y1 = enviados[0]["bbox"]
+    assert x0 == pytest.approx(-74.0 - 0.0449, abs=1e-3) and x1 == pytest.approx(-74.0 + 0.0449, abs=1e-3)
+    assert y0 == pytest.approx(4.86 - 0.0449, abs=1e-3) and y1 == pytest.approx(4.86 + 0.0449, abs=1e-3)
+    # una capa que no existe no se cambia por un rectángulo inventado
+    out = await h.ejecutar_tool(hub, cfg, "areas_en_zona", est, working, {"bbox": "Chía"})
+    assert out.success is False and len(enviados) == 1
+
+
+def _procedencia_rt1() -> dict:
+    """Una entrada de `procedencia` como la que trae Terrnova (dane_divipola_buscar, 2026-11-28)."""
+    return {
+        "fuente_id": "dane.divipola", "entidad": "DANE", "acto": None,
+        "url": "https://www.datos.gov.co/resource/gdxc-w37w.json",
+        "licencia": {"spdx": "CC-BY-SA-4.0", "url": "https://creativecommons.org/licenses/by-sa/4.0/",
+                     "uso_comercial": "si"},
+        "atribucion": "Fuente: DANE, DIVIPOLA", "servido_desde": "fuente",
+        "consultado_en": "2026-11-29T03:12:58Z", "datos_actualizados_en": "2025-01-24T20:44:32Z",
+        "consulta": {"id": "gdxc-w37w", "select": "cod_mpio, nom_mpio", "max_filas": 50,
+                     "where": "upper(replace(nom_mpio, 'Á', 'A')) like upper('%Chia%')" * 20},
+        "completitud": {"vistos": 4, "total": 4, "truncado": False},
+        "cache": {"acierto": False, "edad_s": 0}, "transformaciones": [], "conector": "datos-abiertos-mcp",
+        "huella": "sha256:" + "c8" * 32,
+        "cita": "Fuente: DANE, DIVIPOLA. Consultado el 2026-11-28 vía Terrnova. Licencia: CC BY-SA 4.0.",
+    }
+
+
+@pytest.mark.asyncio
+async def test_la_procedencia_larga_no_desplaza_los_datos_de_la_observacion(monkeypatch):
+    """Navegador 2026-11-03: la procedencia de Terrnova (~3,6k) llenaba la observación y el dato
+    quedaba fuera del tope. El LLM ve la cita, la licencia y las fechas; la UI, la procedencia entera."""
+    from geo_copilot.platform.mcp import hub as h
+
+    monkeypatch.setattr("geo_copilot.platform.mcp.referencias._max_obs", lambda: 3000)
+    # metadatos ANTES de `datos`, como en rt/1: con la procedencia entera el dato quedaba recortado
+    sobre = {"contrato": "rt/1", "estado": "encontrado", "procedencia": [_procedencia_rt1()] * 2,
+             "datos": {"elementos": [{"municipio_divipola": "25175", "municipio": "CHÍA"}]}}
+
+    class Con:
+        async def call_tool(self, tool, args):
+            return SimpleNamespace(content=[], isError=False, structuredContent=sobre)
+
+    cfg = _config("http://x/mcp").servers[0]
+    hub = McpHub(McpConfig.model_validate({"servers": []}))
+    hub.conexiones = {cfg.id: Con()}
+    est = h.EstadoTool(cfg.id, "q", f"{cfg.id}__q", True, None, "read", "h", {"outputs": []},
+                       esquema={"type": "object", "properties": {}})
+    out = await h.ejecutar_tool(hub, cfg, "q", est, {"session_id": "s"}, {})
+    assert out.success and "RECORTADO" not in out.observation
+    assert "25175" in out.observation                                   # el dato, a la vista
+    assert "Licencia: CC BY-SA 4.0" in out.observation and "CC-BY-SA-4.0" in out.observation
+    assert "2025-01-24T20:44:32Z" in out.observation and "dane.divipola" in out.observation
+    assert "like upper" not in out.observation and "sha256:" not in out.observation  # detalle técnico fuera
+    assert sobre["procedencia"][0]["consulta"]["max_filas"] == 50      # la respuesta original, intacta
+    assert '"servido_desde": "fuente"' in out.observation               # copia o fuente: fecha el dato
+
+    # un servidor sin contrato rt/1: su `procedencia` no tiene esa forma y va tal cual
+    from geo_copilot.platform.mcp.referencias import procedencia_breve
+
+    ajeno = {"procedencia": [{"consulta": "q", "huella": "h"}]}
+    assert procedencia_breve(ajeno) is ajeno
+
+    # con capa (GeoResult anidado): la observación, breve; los hechos de la UI, completos
+    class Store:
+        async def ingest_features(self, sesion, nombre, fc, **_):
+            return SimpleNamespace(model_dump=lambda mode=None: {"id": "ds_cccccccccccccccc", "name": nombre,
+                                                                 "feature_count": 1})
+
+        async def to_geojson(self, *a, **k):
+            return {"type": "FeatureCollection", "features": []}
+
+    monkeypatch.setattr("geo_copilot.platform.workspace.context.store_actual", lambda: Store())
+    sobre["geo_result"] = {"geo_result": "1", "facts": {}, "artifacts": [
+        {"kind": "feature_collection", "name": "MGN", "crs": "EPSG:4326",
+         "data": {"type": "FeatureCollection", "features": []}}]}
+    out = await h.ejecutar_tool(hub, cfg, "q", est, {"session_id": "s"}, {})
+    assert out.success and "RECORTADO" not in out.observation and "25175" in out.observation
+    assert "like upper" not in out.observation and "Licencia: CC BY-SA 4.0" in out.observation
+    assert out.facts["procedencia"][0]["consulta"]["max_filas"] == 50   # «Cómo lo hice» la tiene entera
+    assert out.facts["procedencia"][0]["huella"].startswith("sha256:")

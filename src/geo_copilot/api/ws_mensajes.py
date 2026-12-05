@@ -126,6 +126,7 @@ class WSMessageType(str, Enum):
     RESULT = "result"
     ERROR = "error"
     APPROVAL_REQUEST = "approval_request"
+    APPROVAL_CLOSED = "approval_closed"      # la solicitud ya no espera respuesta (expiró, resuelta…)
     PONG = "pong"
 
     # Autonomía: Progreso de reintentos y planificación
