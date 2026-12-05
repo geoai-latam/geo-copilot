@@ -14,6 +14,7 @@ se usa el acceso anónimo del servicio, que no permite guardar los resultados.
 
 from __future__ import annotations
 
+import math
 import os
 import re
 from typing import Any
@@ -96,7 +97,7 @@ def pais_valido(codigo_pais: str | None, prov: str) -> bool:
 
 
 def peticion_esri(texto: str, codigo_pais: str | None, limite: int) -> dict[str, Any]:
-    params: dict[str, Any] = {"SingleLine": texto, "outFields": "Addr_type,Match_addr", "maxLocations": limite,
+    params: dict[str, Any] = {"SingleLine": texto, "outFields": "Addr_type,Match_addr,Type", "maxLocations": limite,
                               "f": "json", "forStorage": "true" if para_guardar() else "false"}
     if codigo_pais:
         params["countryCode"] = codigo_pais.upper()
@@ -121,6 +122,9 @@ def candidatos_esri(datos: Any) -> list[dict[str, Any]]:
             "lon": round(float(loc["x"]), 7), "lat": round(float(loc["y"]), 7),
             "puntaje": c.get("score"), "tipo_coincidencia": tipo,
             "significado": SIGNIFICADO_ESRI.get(str(tipo)),
+            # qué es el lugar según Esri («Other Parks and Outdoors», «Tourist Attraction»…): entre dos
+            # «Plaza De Bolívar» de Manizales con el mismo puntaje, es lo que distingue la plaza
+            **({"categoria": attrs["Type"]} if attrs.get("Type") else {}),
             "bbox": [ext[k] for k in ("xmin", "ymin", "xmax", "ymax")] if all(k in ext for k in
                                                                              ("xmin", "ymin", "xmax", "ymax")) else None,
         })
@@ -158,3 +162,37 @@ def capa_de_puntos(candidatos: list[dict[str, Any]], fuente: str) -> dict[str, A
          "properties": {"direccion": c["direccion"], "tipo_coincidencia": c["tipo_coincidencia"],
                         "puntaje": c["puntaje"], "fuente": fuente}}
         for c in candidatos]}
+
+
+#: A partir de cuántos metros dos candidatos empatados son lugares distintos (no el mismo con otro punto).
+EMPATE_LEJOS_M = 300
+
+
+def aviso_de_empate(candidatos: list[dict[str, Any]]) -> str | None:
+    """Si los mejores candidatos empatan en puntaje y están lejos entre sí, decirlo: es un hecho.
+
+    Demo 2026-12-05 (acto 4b): «Plaza de Bolívar, Manizales» da dos candidatos con puntaje 100, la
+    plaza (parque) y un «Tourist Attraction» a 2,5 km; el agente tomó el primero y midió volcanes y
+    fallas desde un punto equivocado. No se elige aquí: se dice que hay empate y a qué distancia.
+    """
+    con_puntaje = [c for c in candidatos if isinstance(c.get("puntaje"), (int, float))]
+    if len(con_puntaje) < 2:
+        return None
+    mejor = max(c["puntaje"] for c in con_puntaje)
+    empatados = [c for c in con_puntaje if c["puntaje"] == mejor]
+    if len(empatados) < 2:
+        return None
+    lejos = max(_metros(empatados[0], c) for c in empatados[1:])
+    if lejos < EMPATE_LEJOS_M:
+        return None
+    return (f"{len(empatados)} candidatos empatan con el puntaje más alto ({mejor}) y están hasta a "
+            f"{lejos / 1000:.1f} km entre sí: son lugares distintos. El primero no es más probable que los "
+            "otros; distínguelos por `direccion` y `categoria`, o pregunta al usuario cuál es")
+
+
+def _metros(a: dict[str, Any], b: dict[str, Any]) -> float:
+    """Distancia aproximada (equirrectangular) en metros entre dos candidatos: basta para «lejos»."""
+    lat = math.radians((a["lat"] + b["lat"]) / 2)
+    dx = math.radians(b["lon"] - a["lon"]) * math.cos(lat)
+    dy = math.radians(b["lat"] - a["lat"])
+    return 6_371_000 * math.hypot(dx, dy)

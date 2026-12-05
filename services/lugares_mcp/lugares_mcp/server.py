@@ -316,6 +316,8 @@ def _geocodificar_direccion(direccion: str, codigo_pais: str | None, limite: int
     if not candidatos:
         hechos["nota"] = "ninguna dirección encontrada"
         return geo_result([], facts=hechos)
+    if (empate := direcciones.aviso_de_empate(candidatos[:n])) is not None:
+        hechos = {"aviso": empate, **hechos}  # PRIMERO: el resultado llega recortado a quien lo juzga
     hechos["nota"] = ("`lon`/`lat` de un candidato es el punto (EPSG:4326) para las herramientas que reciben un "
                       "punto; `tipo_coincidencia` y `significado` dicen si es la placa o solo la vía o la ciudad")
     fc = direcciones.capa_de_puntos(candidatos[:n], origen["fuente"])
