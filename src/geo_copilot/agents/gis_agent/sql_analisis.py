@@ -41,6 +41,13 @@ class SQLAnalisisMixin:
         Returns:
             SQL optimizado
         """
+        # Sin sentencias (solo comentarios) no hay nada que optimizar: es la explicación del generador
+        # de por qué no escribió SQL («la BD no tiene el valor del m²…»). Con el LIMIT pegado dejaba de
+        # parecerlo: el validador lo rechazaba como «no se pudo parsear» y el agente perdía el motivo
+        # (demo 2026-12-05, acto 1).
+        if not self._strip_comments(sql).strip().strip(";").strip():  # type: ignore[attr-defined]
+            return sql
+
         optimized = sql
 
         # Agregar LIMIT si no existe
