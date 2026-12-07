@@ -119,6 +119,17 @@ def post(url: str, data: dict[str, Any], *, dominios: list[str] | None = None, t
     return _pedir("POST", url, {"data": data}, dominios, timeout, user_agent, reintentos, max_bytes)
 
 
+def _detalle_de_error(r: httpx.Response) -> str:
+    """Lo que la fuente dice del error, si es texto que sirva al agente (un JSON de error de Socrata o
+    ArcGIS: qué campo no existe). Una página HTML (el 500 de un IIS o un proxy) no dice nada y llegaba
+    al agente como 200 caracteres de etiquetas (auditoría 2026-12-06, `dane_municipios`): se omite."""
+    tipo = str(getattr(r, "headers", {}).get("content-type", "")).lower()
+    texto = " ".join(r.text.split())
+    if "html" in tipo or texto.lstrip().startswith("<"):
+        return ""
+    return texto[:200]
+
+
 def _pedir(metodo: str, url: str, kw: dict[str, Any], dominios: list[str] | None, timeout: float,
            user_agent: str, reintentos: int, max_bytes: int) -> httpx.Response:
     for intento in range(reintentos + 1):
@@ -140,7 +151,8 @@ def _pedir(metodo: str, url: str, kw: dict[str, Any], dominios: list[str] | None
             if 400 <= r.status_code < 500 and r.status_code != 429
             else "fuente_no_disponible"
         )
-        raise ErrorRed(f"el servicio respondió HTTP {r.status_code}: {r.text[:200]}", codigo)
+        detalle = _detalle_de_error(r)
+        raise ErrorRed(f"el servicio respondió HTTP {r.status_code}" + (f": {detalle}" if detalle else ""), codigo)
     if len(r.content) > max_bytes:
         raise RespuestaGrande(
             f"la respuesta del servicio pasa de {max_bytes // 1_000_000} MB",
