@@ -491,5 +491,6 @@ async def regions() -> dict[str, Any]:
     "/health",
     summary="Discovery health check",
 )
+@limiter.exempt
 async def health() -> dict[str, Any]:
     return {"status": "ok", "service": "discovery"}

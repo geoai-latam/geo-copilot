@@ -20,17 +20,36 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from geo_copilot.core.agent_audit import DecisionTrace
-from geo_copilot.core.llm_client import LLMMessage
+from geo_copilot.core.llm_client import LLMMessage, segundos_del_turno
 from geo_copilot.core.logging import get_logger
 from geo_copilot.orchestrator import traza
 from geo_copilot.orchestrator.circuit_breaker import CircuitBreaker
 from geo_copilot.platform.capabilities import ANSWER_TOOL
+from geo_copilot.platform.mcp.referencias import LUGAR_NOMBRADO, en_orden_del_resultado
 
 if TYPE_CHECKING:
     from geo_copilot.orchestrator.graph import GeoAgentGraph, GraphState
 
 #: el mismo logger que el nodo: los registros siguen saliendo con su nombre
 logger = get_logger("geo_copilot.orchestrator.nodes.agent_loop")
+
+
+def apartar_capa_previa(working: dict, delta: dict) -> None:
+    """La capa vectorial que el turno ya añadió al mapa se guarda antes de que otro paso ocupe su sitio.
+
+    `result_layer_ref` es UN slot: en un turno con cinco capas (límite, páramos, áreas protegidas,
+    títulos mineros, ficha) cada paso pisaba la anterior y al usuario solo le llegaba la última,
+    aunque al LLM se le dijo de todas «añadida al mapa» (navegador con Terrnova, 2026-11-29). Como
+    los rasters (`imagery_previas`), las anteriores se entregan en orden; la del slot sigue siendo
+    la activa. Su estilo va con ella solo si era el del resultado (no un re-estilo de otra capa).
+    """
+    previa = working.get("result_layer_ref") or {}
+    if "result_layer_ref" not in delta or not previa.get("id"):
+        return
+    if (delta.get("result_layer_ref") or {}).get("id") == previa["id"]:
+        return
+    estilo = None if working.get("target_layer_id") else working.get("symbology")
+    working["capas_previas"] = [*(working.get("capas_previas") or []), {"layer_ref": previa, "symbology": estilo}]
 
 
 def _al():
@@ -79,6 +98,12 @@ async def _prompt_del_sistema(graph: Any, state: Mapping[str, Any], metrics: Any
     return system_content
 
 
+def _pide_fuente(state: Mapping[str, Any]) -> bool:
+    from geo_copilot.orchestrator.grafo_rutas import RutasMixin
+
+    return state.get("intent") == "direct_response" and RutasMixin._router_pide_fuente(state)  # type: ignore[arg-type]
+
+
 def _pedido(state: Mapping[str, Any], query: str) -> str:
     """El mensaje del usuario con lo que otros pasos de este turno ya leyeron (V5 FH.4, FH.9, FH.14)."""
     pedido = query
@@ -87,8 +112,13 @@ def _pedido(state: Mapping[str, Any], query: str) -> str:
         # resolverlo viendo el mapa (sus hechos están arriba).
         pedido = (f"{query}\n\n(Un paso anterior de este turno juzgó que esta consulta es ambigua y propuso "
                   f"preguntar: «{state['final_response']}». Decide tú: si con lo que hay en el mapa ya no es "
-                  "ambigua, resuélvela; si lo que falta es DÓNDE o SOBRE QUÉ del mapa, pídeselo con "
-                  "request_map_input; si falta otra cosa, pregúntalo con answer.)")
+                  f"ambigua, resuélvela. {LUGAR_NOMBRADO} Si lo que falta es DÓNDE o SOBRE QUÉ del mapa, "
+                  "pídeselo con request_map_input; si falta otra cosa, pregúntalo con answer.)")
+    elif _pide_fuente(state):
+        # Plan de fiabilidad F1: el router juzgó que contestar exige datos de una fuente y no lo dejó
+        # responder de memoria; ese juicio llega como hecho. Qué consultar lo decide el bucle.
+        pedido = (f"{query}\n\n(Un paso anterior de este turno juzgó que responder esto exige datos o hechos "
+                  "que deben salir de una herramienta o de la ficha de una fuente, no de la memoria.)")
     elif state.get("interpretacion_previa"):
         # V5 FH.4: si otro agente de este turno (el seguimiento) ya leyó la conversación y el mapa y
         # juzgó que hay que calcular algo, esa lectura llega como hecho, con su fuente.
@@ -110,6 +140,50 @@ def _pedido(state: Mapping[str, Any], query: str) -> str:
     return pedido
 
 
+def _nota_de_preseleccion(graph: Any, nombres: list[str]) -> str:
+    """Hecho para el modelo: qué herramientas de los servicios ya quedaron activas en este turno."""
+    from geo_copilot.platform.capabilities import registry
+
+    blurbs = {c.tool_name: c.blurb for c in registry().available(graph)}
+    lineas = "\n".join(f"- {n}: {_al()._short(blurbs.get(n, ''), 160)}" for n in nombres)
+    return ("HERRAMIENTAS DE LOS SERVICIOS YA ACTIVAS EN ESTE TURNO (elegidas por parecido de palabras con la "
+            "pregunta; puede que no todas sirvan). Se llaman directamente, sin find_tools:\n" + lineas)
+
+
+def nota_del_verificador(gap: str) -> str:
+    """La crítica del juez como nota interna: el usuario no la escribió ni la ve."""
+    return (f"NOTA INTERNA DEL VERIFICADOR (el usuario no la escribió ni la ve): la respuesta que ibas a dar "
+            f"aún no cubre esto: {gap}. Usa las herramientas para completarla; si de verdad no se puede, dilo "
+            "con `answer`. Responde al usuario directamente, sin mencionar esta nota, sin disculparte por "
+            "ella y sin decir que te corrigieron; no retires un dato que esté en lo que reportaron las "
+            "herramientas.")
+
+
+# Lo que el juez ve de cada resultado. Con 400 caracteres, el sobre rt/1 de Terranova (metadatos
+# antes de `datos`) quedaba cortado antes del dato: el juez creyó que «30 artículos» no tenía
+# respaldo y el agente se retractó de una cifra correcta (Terranova F6, 2026-10-23).
+OBS_JUEZ = 2000
+
+
+def hechos_para_el_juez(observacion: str, limite: int) -> str:
+    """El resultado de una herramienta tal como lo lee el juez: si trae un objeto JSON, en el MISMO orden
+    que la observación del LLM (`ORDEN_DEL_RESULTADO`: lo que quedó en el mapa, estado, avisos, errores,
+    datos) y el resto después; si no, el texto. Así el recorte no deja el dato tras los metadatos."""
+    import json
+    import re
+
+    texto = " ".join(str(observacion).split())
+    m = re.search(r"\{.*\}", texto)
+    if m:
+        try:
+            obj = json.loads(m.group(0))
+        except ValueError:
+            obj = None
+        if isinstance(obj, dict):
+            texto = texto[: m.start()] + json.dumps(en_orden_del_resultado(obj), ensure_ascii=False, default=str)
+    return texto if len(texto) <= limite else texto[: limite - 1] + "…"
+
+
 @dataclass
 class BucleReAct:
     graph: GeoAgentGraph
@@ -128,7 +202,9 @@ class BucleReAct:
     tools_used: list[str] = field(default_factory=list)       # F5: herramientas usadas (para el juez)
     observaciones: list[str] = field(default_factory=list)    # lo que reportó cada una (hechos para el juez)
     fallidas: dict[str, int] = field(default_factory=dict)    # llamada exacta que falló → paso
+    fuentes_degradadas: dict[str, str] = field(default_factory=dict)  # tool → codigo (fuente_lenta/no_disponible)
     reflections: int = 0                                      # F5: re-trabajos por validación composicional
+    motivo_tope: str | None = None                            # el reloj del turno lo cortó (tope_turno)
 
     @classmethod
     async def preparar(cls, graph: GeoAgentGraph, state: GraphState) -> BucleReAct:
@@ -143,9 +219,22 @@ class BucleReAct:
         max_reflections = getattr(settings, "react_max_reflections", 0)
         if not isinstance(max_reflections, int):  # defensivo: setting ausente/no-int → off
             max_reflections = 0
+        working = dict(state)
+        # Plan de fiabilidad F5: las herramientas MCP más afines a la consulta ya activas desde el
+        # primer paso (RAG-MCP), además de las que el agente busque con find_tools.
+        from geo_copilot.platform.mcp.busqueda import ACTIVADAS, preseleccion
+
+        umbral = getattr(settings, "mcp_tools_umbral", 0)
+        k = getattr(settings, "mcp_preseleccion_k", 8)
+        k = k if isinstance(k, int) else 8  # los dobles de settings son MagicMock
+        if isinstance(umbral, int) and (pre := preseleccion(graph, query, umbral, k=k)):
+            previas = working.get(ACTIVADAS)
+            ya = [str(n) for n in previas] if isinstance(previas, list) else []
+            working[ACTIVADAS] = ya + [n for n in pre if n not in ya]
+            messages.insert(1, LLMMessage(role="system", content=_nota_de_preseleccion(graph, pre)))
         return cls(graph=graph, state=state, settings=settings, llm=getattr(graph, "llm", None), query=query,
                    breaker=CircuitBreaker.from_settings(settings), metrics=metrics, messages=messages,
-                   max_reflections=max_reflections, working=dict(state))
+                   max_reflections=max_reflections, working=working)
 
     # ------------------------------------------------------------------ el juez (F5, R4.10)
     async def _falta_algo(self, candidate: str, *, en_prosa: bool) -> bool:
@@ -163,11 +252,10 @@ class BucleReAct:
         gap = verdict.missing or verdict.reason
         self.trace.record_reflection(self.step, f"falta (prosa): {gap}" if en_prosa else f"falta: {gap}")
         self.messages.append(LLMMessage(role="assistant", content=f"Iba a responder: {_al()._short(candidate, 120)}"))
-        self.messages.append(LLMMessage(role="user", content=(
-            f"Esa respuesta aún no cubre: {gap}. Usa las herramientas disponibles para completarla; si de "
-            "verdad no se puede, dilo honestamente con `answer`." if en_prosa else
-            f"Esa respuesta aún no cubre: {gap}. Usa más herramientas para completarla; si de verdad no se "
-            "puede, dilo honestamente con `answer`.")))
+        # Plan de fiabilidad F2: la crítica es una NOTA INTERNA, no un mensaje del usuario. Con rol
+        # `user` el modelo creía que el usuario lo corregía y respondía «Tienes razón…», a veces
+        # retractándose de una cifra correcta (diagnóstico con Terranova, 2026-10-23).
+        self.messages.append(LLMMessage(role="system", content=nota_del_verificador(gap)))
         self.step += 1
         return True
 
@@ -258,6 +346,23 @@ class BucleReAct:
                         omitidas: list[str]) -> bool:
         """Ejecuta la herramienta. Un fallo del nodo NO tumba el bucle: es una observación de error que
         el LLM ve, y el breaker sigue contando para llegar al cierre honesto (revisión F4.4)."""
+        # Honestidad de estado: si esta tool ya respondió con una fuente degradada (lenta o caída) en
+        # este turno, NO la re-despaches. Repagar una fuente lenta (ReadTimeout de ~73 s, p. ej.
+        # agrología IGAC) agotaría el reloj global del turno y éste moriría con un «Error» genérico en
+        # vez de decir, honesto, que la fuente está lenta. El breaker avanza igual (cada intento cuenta),
+        # así el bucle termina por su límite en un cierre honesto, no por el timeout de pared.
+        codigo_prev = self.fuentes_degradadas.get(name)
+        if codigo_prev:
+            self.breaker.record_tool_call()
+            self.trace.record_tool_call(self.step, name, args)
+            estado = "lenta" if codigo_prev == "fuente_lenta" else "no disponible"
+            obs = (f"{name}: la fuente ya respondió «{codigo_prev}» antes en este turno; no la reintentes "
+                   f"(volver a llamarla solo gastaría el tiempo del turno). Responde honestamente que la "
+                   f"fuente está {estado} ahora mismo, o usa otra herramienta.")
+            self.trace.record_result(self.step, name, success=False, result=obs)
+            self.observaciones.append(obs)
+            self._responder_al_modelo(response, call, call_id, name, obs, omitidas)
+            return True
         self.trace.record_tool_call(self.step, name, args)
         # Qué decidió el modelo en cada paso: sin esto, un turno que se desvía (V5 F4: llamó a NDVI por
         # feature cuando se pidió colorear por área) solo se reconstruía adivinando desde los logs.
@@ -277,7 +382,8 @@ class BucleReAct:
             from geo_copilot.orchestrator.react_tools import ToolOutcome
             outcome = ToolOutcome(observation=f"la herramienta {name} falló: {str(exc)[:200]}", success=False)
         await traza.emitir(session_id, id=id_tool, tipo="herramienta", estado="ok" if outcome.success else "fallo",
-                           titulo=titulo, herramienta=name, argumentos=traza.resumen_argumentos(args),
+                           titulo=titulo, herramienta=name,
+                           argumentos=traza.resumen_argumentos(outcome.args_enviados or args),
                            detalle=traza.resumen_resultado(outcome),
                            ms=int((time.monotonic() - t0) * 1000))
         if outcome.is_final:  # p. ej. request_map_input: cierra el turno CON su orden al mapa
@@ -297,6 +403,7 @@ class BucleReAct:
         # antes el segundo pisaba al primero.
         if outcome.delta.get("external_imagery") and working.get("external_imagery"):
             working["imagery_previas"] = [*(working.get("imagery_previas") or []), working["external_imagery"]]
+        apartar_capa_previa(working, outcome.delta)
         working.update(outcome.delta)
         # FH.10: con 2+ rasters CON FECHA en el turno, el hecho de que existen y cómo se ven lado a
         # lado (V5: una pista en CADA raster llevó a comparar un mapa de cambio con unos edificios)
@@ -326,9 +433,12 @@ class BucleReAct:
                     "responde con lo que sabes."))
             else:
                 self.fallidas[firma] = self.step
+        # Fuente degradada (lenta/caída): se recuerda para NO re-despachar esta tool en el turno.
+        if getattr(outcome, "degraded_code", None):
+            self.fuentes_degradadas[name] = outcome.degraded_code
         # El resultado (éxito o el fallo capturado) queda en la traza.
         self.trace.record_result(self.step, name, success=outcome.success, result=outcome.observation)
-        self.observaciones.append(f"{name}: {_al()._short(outcome.observation, 400)}")
+        self.observaciones.append(f"{name}: {hechos_para_el_juez(outcome.observation, OBS_JUEZ)}")
         logger.info(f"[agent_loop] paso {self.step} ← {'ok' if outcome.success else 'FALLO'}: "
                     f"{_al()._short(outcome.observation, 300)}")
         if self.metrics is not None:  # F6: fiabilidad por herramienta
@@ -342,6 +452,12 @@ class BucleReAct:
         if omitidas:
             observacion += (f" | Pediste varias herramientas a la vez; solo se ejecutó {name}. NO se ejecutaron: "
                             f"{', '.join(omitidas)}. Si aún hacen falta, pídelas en los pasos siguientes.")
+        # El presupuesto del turno es un hecho: sin verlo, el modelo no podía planear una pregunta
+        # compuesta y el tope lo cortaba a mitad de la cadena (auditoría con Terrnova, 2026-11-03).
+        restante = segundos_del_turno()
+        observacion += (f" | Llamadas a herramientas en este turno: {self.breaker.tool_calls} de "
+                        f"{self.breaker.max_tool_calls}"
+                        + (f"; quedan ~{max(0, int(restante))} s del turno." if restante is not None else "."))
         self.messages.append(LLMMessage(
             role="assistant", content=response.content or "",
             tool_calls=[{"id": call_id, "function": call}],
@@ -350,18 +466,24 @@ class BucleReAct:
         self.step += 1
 
     # ------------------------------------------------------------------ el cierre
+    def motivo_del_tope(self) -> str | None:
+        """Por qué se cortó el turno (circuit-breaker o reloj del turno), o None si no se cortó."""
+        return self.breaker.reason or self.motivo_tope
+
     def cierre(self) -> dict:
         """El update del turno; si el bucle salió por el circuit-breaker sin `answer`, lo dice."""
+        motivo = self.motivo_del_tope()
         if self.final_text is None:
-            reason = self.breaker.reason or "límite del bucle alcanzado"
+            reason = motivo or "límite del bucle alcanzado"
             logger.warning(f"[agent_loop] circuit-breaker: {reason}")
             self.trace.record_error(self.step, reason)
             self.final_text = (
                 f"Alcancé el límite del razonamiento ({reason}) tras {self.step} paso(s) "
                 f"sin completar la solicitud. Intenta acotarla o divídela."
             )
-        # F6: registrar el turno (cost-aware). Éxito = no terminó en error.
-        turn_ok = not (self.trace.decisions and self.trace.decisions[-1].kind == "error")
+        # F6: registrar el turno (cost-aware). Éxito = no terminó en error ni lo cortó un tope (aunque
+        # el modelo respondiera con lo consultado: la métrica de fiabilidad debe ver cuándo se corta).
+        turn_ok = motivo is None and not (self.trace.decisions and self.trace.decisions[-1].kind == "error")
         if self.metrics is not None:
             self.metrics.record_turn(success=turn_ok, tokens=self.breaker.tokens_used,
                                      n_tools=len(self.tools_used), reflections=self.reflections)

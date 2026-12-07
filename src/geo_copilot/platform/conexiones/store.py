@@ -167,12 +167,27 @@ class PinesEnPostgres:
                                          "AND tool = $3", self._org, servidor, tool)
         return str(huella) if huella is not None else None
 
-    async def set(self, clave: str, valor: str, *, por: str = "") -> None:
+    async def set(self, clave: str, valor: str, *, por: str = "", doc: dict | None = None) -> None:
         servidor, _, tool = clave.partition(":")
+        # PR 9: `aprobado` (migración 0003) es la copia de lo aprobado, para mostrar qué cambió
+        aprobado = json.dumps(doc, ensure_ascii=False, default=str) if doc is not None else None
         async with self._pool.acquire() as conn, conn.transaction():
             await conn.execute(f"SET LOCAL ROLE {ROL_PLATAFORMA}")
             await conn.execute(
-                "INSERT INTO plataforma.pins (org_id, servidor, tool, huella, aprobada_por) VALUES ($1, $2, $3, $4, $5) "
+                "INSERT INTO plataforma.pins (org_id, servidor, tool, huella, aprobada_por, aprobado) "
+                "VALUES ($1, $2, $3, $4, $5, $6::jsonb) "
                 "ON CONFLICT (org_id, servidor, tool) DO UPDATE SET huella = EXCLUDED.huella, "
-                "aprobada_por = EXCLUDED.aprobada_por, aprobada_en = now()",
-                self._org, servidor, tool, valor, por or "desconocido")
+                "aprobada_por = EXCLUDED.aprobada_por, aprobada_en = now(), aprobado = EXCLUDED.aprobado",
+                self._org, servidor, tool, valor, por or "desconocido", aprobado)
+
+    async def get_doc(self, clave: str) -> dict | None:
+        servidor, _, tool = clave.partition(":")
+        async with self._pool.acquire() as conn, conn.transaction(readonly=True):
+            await conn.execute(f"SET LOCAL ROLE {ROL_PLATAFORMA}")
+            fila = await conn.fetchrow("SELECT aprobado, aprobada_por, aprobada_en FROM plataforma.pins "
+                                       "WHERE org_id = $1 AND servidor = $2 AND tool = $3", self._org, servidor, tool)
+        if fila is None:
+            return None
+        doc = fila["aprobado"]
+        return {"doc": json.loads(doc) if isinstance(doc, str) else doc, "por": fila["aprobada_por"],
+                "en": fila["aprobada_en"].isoformat() if fila["aprobada_en"] is not None else None}

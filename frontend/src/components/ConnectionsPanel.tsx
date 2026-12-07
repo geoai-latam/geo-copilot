@@ -12,6 +12,7 @@ import { mcpApi, type ConexionOrg, type McpServerStatus } from '@/services/api'
 import { useUIStore } from '@/stores'
 import { estadoDe, hostDe, nivelDe, resumenTools, riesgoDe } from './connections.helpers'
 import { AltaConexionForm } from './AltaConexionForm'
+import { AvisoCambios, CambiosToolsModal } from './CambiosToolsModal'
 
 export function ConnectionsPanel() {
   const [servers, setServers] = useState<McpServerStatus[] | null>(null)
@@ -21,6 +22,8 @@ export function ConnectionsPanel() {
   const [aprobando, setAprobando] = useState<string | null>(null)
   const [nueva, setNueva] = useState(false)
   const [quitando, setQuitando] = useState<string | null>(null)
+  // PR 9: el servidor cuyo diff se está revisando para aprobar en bloque
+  const [revisando, setRevisando] = useState<string | null>(null)
   const probar = useUIStore((s) => s.probarHerramienta)
 
   const cargar = useCallback(() => {
@@ -102,6 +105,10 @@ export function ConnectionsPanel() {
       </div>
       {nueva && <AltaConexionForm onCreada={() => { setNueva(false); cargar() }} onCancelar={() => setNueva(false)} />}
       {error && <div className="chip danger" role="alert">{error}</div>}
+      {revisando && (
+        <CambiosToolsModal server={revisando} onCerrar={() => setRevisando(null)}
+                           onAprobadas={() => { setRevisando(null); cargar() }} />
+      )}
       {servers.map((s) => {
         const est = estadoDe(s.estado)
         const propia = propias.find((p) => p.id === s.id)
@@ -142,6 +149,7 @@ export function ConnectionsPanel() {
             <div className="imgp-hint">
               {nivelDe(s.conformance)} · {hostDe(s.url)} · {resumenTools(s)}
             </div>
+            <AvisoCambios s={s} admin={admin} onRevisar={setRevisando} />
             {s.ultimo_error && (
               <div className="chip danger" style={{ whiteSpace: 'normal' }}>Último error: {s.ultimo_error}</div>
             )}
