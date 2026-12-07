@@ -14,6 +14,7 @@ import {
 } from '@/lib/maplibreSymbology'
 import { clusterLayerSpecs, clusterSourceSpec, heatmapLayerSpec, paletteFrom, toCentroidPoints } from '@/lib/maplibreCluster'
 import { cumpleTodas, filtroDeCapa, filtroResaltado, yTambien } from '@/lib/seleccion'
+import { opacidadDeRelleno } from '@/lib/legibilidadMapa'
 import type { LegendSpec, MapSpecs, OpacidadPaint, PanelRow, RenderCtx, Renderer, StyleLayerSpec } from './types'
 
 const fmt = (n: number) => n.toLocaleString('es-CO')
@@ -135,10 +136,12 @@ function specsVectoriales(layer: MapLayer, ctx: RenderCtx): MapSpecs { // eslint
   }
 }
 
-function opacidad(layer: MapLayer): OpacidadPaint[] {
+/** La opacidad de la capa: su factor × la de cada parte del estilo; el relleno por defecto baja
+ * cuando hay varias capas de polígonos visibles (`lib/legibilidadMapa`). */
+function opacidad(layer: MapLayer, poligonosVisibles = 1): OpacidadPaint[] {
   const f = layer.opacity ?? 1
   return [
-    ['fill', 'fill-opacity', (layer.symbology?.fill?.opacity ?? 0.4) * f],
+    ['fill', 'fill-opacity', opacidadDeRelleno(layer, poligonosVisibles) * f],
     ['line', 'line-opacity', (layer.symbology?.stroke?.opacity ?? 1) * f],
     ['circle', 'circle-opacity', (layer.symbology?.marker?.opacity ?? 1) * f],
     ['heatmap', 'heatmap-opacity', f],

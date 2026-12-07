@@ -76,4 +76,46 @@ test.describe('F4 · panel de Conexiones (E4.4)', () => {
     await expect(panel.getByLabel('Herramienta')).toHaveValue('hello/hello_circle')
     await expect(panel.getByLabel('Meters')).toBeVisible()
   })
+
+  test('PR 9: «N herramientas cambiaron» — se ve el diff y se aprueban todas de un clic', async ({ page }) => {
+    await mockInit(page)
+    let aprobadas = false
+    const enviadas: unknown[] = []
+    const NOMBRES = ['ant_resguardos_en_poligono', 'pnn_areas_protegidas_en_poligono']
+    const tn = () => [{
+      id: 'terrnova_ambiente', url: 'https://terrnova.com/mcp/ambiente', conformance: 'G1', estado: 'disponible',
+      ultimo_error: null, servidor: { name: 'terrnova-ambiente' },
+      tools: NOMBRES.map((n) => ({ nombre: n, herramienta: `terrnova_ambiente__${n}`, habilitada: aprobadas,
+        motivo: aprobadas ? null : 'la descripción, el esquema o su `_meta.geo` cambió', riesgo: 'read', geo: true,
+        pendiente: aprobadas ? null : 'cambiada' })),
+    }]
+    await page.route('**/api/v1/connections', (r) => json(r, { servers: tn(), de_la_organizacion: [], puede_administrar: true }))
+    await page.route('**/api/v1/connections/tools', (r) => json(r, { tools: [] }))
+    await page.route('**/api/v1/connections/terrnova_ambiente/changes', (r) => json(r, {
+      server: 'terrnova_ambiente', nuevas: 0, cambiadas: 2, con_cambios_geo: 2,
+      tools: NOMBRES.map((n, i) => ({ tool: n, herramienta: `terrnova_ambiente__${n}`, tipo: 'cambiada', huella: `v2:${i}`,
+        riesgo: 'read', descripcion: n, geo: true, sin_copia: false,
+        cambios: [{ parte: 'esquema', ruta: 'properties.poligono.x-terrnova-max-vertices', tipo: 'quitado',
+                    antes: 500, ahora: null, geo: true }] })),
+    }))
+    await page.route('**/api/v1/connections/terrnova_ambiente/approve', (r) => {
+      enviadas.push(r.request().postDataJSON())
+      aprobadas = true
+      return json(r, { aprobadas: NOMBRES, ya_aprobadas: [], siguen_deshabilitadas: [] })
+    })
+
+    await page.goto('/')
+    await waitForMap(page)
+    await page.locator('[title="Conexiones"]').click()
+    await page.getByRole('button', { name: 'Revisar cambios de terrnova_ambiente' }).click()
+    const modal = page.getByTestId('modal-cambios')
+    await expect(modal).toContainText('2 herramientas cambiaron en terrnova_ambiente')
+    await expect(modal.locator('[data-testid="cambio"][data-geo="si"]').first()).toContainText('500 → (quitado)')
+    await modal.getByRole('button', { name: 'Aprobar todas las de terrnova_ambiente' }).click()
+    await expect.poll(() => enviadas).toEqual([{ huellas: { [NOMBRES[0]]: 'v2:0', [NOMBRES[1]]: 'v2:1' } }])
+    await expect(modal).toBeHidden()
+    const servidor = page.locator('[data-testid="conexion"][data-server="terrnova_ambiente"]')
+    await expect(servidor).not.toContainText('deshabilitada')
+    await expect(page.getByRole('button', { name: 'Revisar cambios de terrnova_ambiente' })).toHaveCount(0)
+  })
 })
