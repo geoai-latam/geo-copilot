@@ -73,7 +73,7 @@ def test_con_el_tope_por_defecto_se_ven_el_bic_y_el_sector(monkeypatch):
 def test_se_acorta_primero_la_lista_que_mas_pesa():
     datos = sin_nulos(_pot_en_punto()["datos"])
     entero = len(json.dumps(datos, ensure_ascii=False))
-    acortados = acortar_lo_mas_pesado(datos, lambda d: len(json.dumps(d, ensure_ascii=False)) <= entero - 200)
+    acortados = acortar_lo_mas_pesado(datos, entero - 200)
     assert acortados is not None
     assert len(acortados["patrimonio"]["elementos"]) == 2  # el patrimonio, intacto
     assert "NO viste" in acortados["norma_complementaria"]["elementos"][-1]  # la norma, acortada y dicho
@@ -89,3 +89,49 @@ def test_los_datos_enteros_antes_que_los_avisos():
 
 def test_sin_datos_no_hay_reparto():
     assert repartir({"estado": "encontrado", "mensaje": "x" * 9000}, 3000) is None
+
+
+# Auditoría 2026-12-06: el reparto volvía a serializarlo todo por cada intento (cuadrático: 5 000 filas,
+# 15 s con el servidor parado) y no veía las listas dentro de otras listas (volvía None → corte por la
+# cola, que perdía claves de `datos`).
+
+
+def _filas(n: int) -> list[dict]:
+    return [{"id": i, "nombre": f"predio {i}", "area_m2": 1000.5 + i} for i in range(n)]
+
+
+def test_5000_filas_se_reparten_sin_parar_el_servidor():
+    import time
+
+    sobre = {"estado": "encontrado", "datos": {"elementos": _filas(5000), "resumen": {"total": 5000}}}
+    t0 = time.perf_counter()
+    salida = repartir(sobre, 6000)
+    assert time.perf_counter() - t0 < 1.0
+    assert salida is not None and len(json.dumps(salida, ensure_ascii=False)) <= 6000
+    assert salida["datos"]["resumen"] == {"total": 5000}
+    vistas = len(salida["datos"]["elementos"]) - 1
+    assert salida["datos"]["elementos"][-1].startswith(f"…y {5000 - vistas} elementos más")
+
+
+def test_las_filas_dentro_de_otra_lista_tambien_se_acortan_y_no_se_pierde_ninguna_clave():
+    sobre = {"estado": "encontrado",
+             "datos": {"capas": [{"nombre": "lotes", "filas": _filas(500)}], "patrimonio": {"bic": "008103"}}}
+    salida = repartir(sobre, 3000)
+    assert salida is not None and len(json.dumps(salida, ensure_ascii=False)) <= 3000
+    assert salida["datos"]["patrimonio"] == {"bic": "008103"}  # antes se perdía con el corte por la cola
+    filas = salida["datos"]["capas"][0]["filas"]
+    assert "NO viste" in filas[-1] and len(filas) > 2
+
+
+def test_se_acortan_las_filas_de_cada_capa_antes_que_la_lista_de_capas():
+    capas = [{"nombre": f"capa {c}", "filas": _filas(100)} for c in range(3)]
+    salida = repartir({"estado": "encontrado", "datos": {"capas": capas}}, 4000)
+    assert salida is not None
+    assert [c["nombre"] for c in salida["datos"]["capas"]] == ["capa 0", "capa 1", "capa 2"]
+
+
+@pytest.mark.parametrize("datos", [[_filas(400)], [f"municipio {i}" for i in range(3000)]])
+def test_listas_de_listas_y_de_valores_sueltos_tambien_caben(datos):
+    salida = repartir({"estado": "encontrado", "datos": datos}, 3000)
+    assert salida is not None and len(json.dumps(salida, ensure_ascii=False)) <= 3000
+    assert "NO viste" in json.dumps(salida, ensure_ascii=False)

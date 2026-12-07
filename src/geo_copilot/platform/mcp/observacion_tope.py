@@ -30,13 +30,14 @@ def sin_nulos(valor: Any) -> Any:
     return valor
 
 
-def _listas_de_filas(valor: Any, ruta: tuple = ()) -> list[tuple]:
-    """Las rutas de las listas de filas (objetos) dentro de `valor`. Una lista de valores sueltos (p. ej.
-    los nombres de las capas consultadas) no es de filas: va entera."""
+def _listas_recortables(valor: Any, ruta: tuple = ()) -> list[tuple]:
+    """Las rutas de las listas de más de un elemento dentro de `valor`, también las que van dentro de
+    otra lista (`capas[0].filas`): cualquiera puede acortarse si hace falta."""
     if isinstance(valor, dict):
-        return [r for c, v in valor.items() for r in _listas_de_filas(v, (*ruta, c))]
-    if isinstance(valor, list) and any(isinstance(v, dict) for v in valor):
-        return [ruta]
+        return [r for c, v in valor.items() for r in _listas_recortables(v, (*ruta, c))]
+    if isinstance(valor, list):
+        dentro = [r for i, v in enumerate(valor) for r in _listas_recortables(v, (*ruta, i))]
+        return [ruta, *dentro] if len(valor) > 1 else dentro
     return []
 
 
@@ -47,32 +48,72 @@ def _en(valor: Any, ruta: tuple) -> Any:
 
 
 def _con_lista(valor: Any, ruta: tuple, lista: list) -> Any:
-    """Copia de `valor` con la lista de `ruta` cambiada por `lista`."""
+    """Copia de `valor` con la lista de `ruta` cambiada por `lista` (solo se copia el camino)."""
     if not ruta:
         return lista
-    return {**valor, ruta[0]: _con_lista(valor[ruta[0]], ruta[1:], lista)}
+    c, resto = ruta[0], ruta[1:]
+    if isinstance(valor, list):
+        copia = list(valor)
+        copia[c] = _con_lista(valor[c], resto, lista)
+        return copia
+    return {**valor, c: _con_lista(valor[c], resto, lista)}
 
 
 def _aviso_no_vistas(faltan: int) -> str:
     return f"…y {faltan} elementos más que NO viste (no los nombres ni los cuentes)"
 
 
-def acortar_lo_mas_pesado(datos: Any, cabe: Callable[[Any], bool]) -> Any | None:
-    """`datos` con sus listas de filas acortadas EMPEZANDO POR LA QUE MÁS PESA, solo lo necesario para
-    que quepa (con la cuenta de lo no visto); None si ni dejando una fila por lista cabe.
+def _peso_propio(datos: Any, rutas: list[tuple]) -> dict[tuple, int]:
+    """Lo que pesa cada lista SIN las listas que lleva dentro: así se acortan primero las filas de
+    cada capa y no la lista de capas (que perdería capas enteras)."""
+    peso = {r: len(_texto(_en(datos, r))) for r in rutas}
+    propio = dict(peso)
+    for r in rutas:
+        madre = next((r[:i] for i in range(len(r) - 1, -1, -1) if r[:i] in peso), None)
+        if madre is not None:
+            propio[madre] -= peso[r]
+    return propio
+
+
+def _primeras_que_caben(filas: list, largo_max: int) -> list:
+    """Las primeras filas de `filas` (al menos una) y la cuenta de las demás, cuyo JSON quepa en
+    `largo_max`. Cada fila se mide UNA vez: el largo de la lista es aditivo («[», «, », «]»)."""
+    n, acum, k = len(filas), 0, 1
+    for i in range(1, n):
+        acum += len(_texto(filas[i - 1]))
+        if 2 + acum + 2 * i + len(_texto(_aviso_no_vistas(n - i))) > largo_max:
+            break
+        k = i
+    return [*filas[:k], _aviso_no_vistas(n - k)]
+
+
+def acortar_lo_mas_pesado(datos: Any, limite: int) -> Any | None:
+    """`datos` con sus listas acortadas EMPEZANDO POR LA QUE MÁS PESA, solo lo necesario para que su
+    JSON quepa en `limite` (con la cuenta de lo no visto); None si ni dejando un elemento por lista cabe.
 
     La Merced: 3 filas de norma complementaria (≈1,5k) desplazaban las 2 de patrimonio; acortar todas
-    por igual dejaba ver el BIC pero no el sector de interés urbanístico."""
-    rutas = sorted(_listas_de_filas(datos), key=lambda r: len(_texto(_en(datos, r))), reverse=True)
-    for ruta in rutas:
-        if cabe(datos):
+    por igual dejaba ver el BIC pero no el sector de interés urbanístico. Lineal en el tamaño: el largo
+    total se lleva por cuenta (reemplazar una lista cambia el largo en lo que cambia ella), no se
+    vuelve a serializar todo por cada intento (5 000 filas tardaban 15 s y paraban el servidor)."""
+    total = len(_texto(datos))
+    if total <= limite:
+        return datos
+    rutas = _listas_recortables(datos)
+    propio = _peso_propio(datos, rutas)
+    for ruta in sorted(rutas, key=lambda r: propio[r], reverse=True):
+        try:
+            filas = _en(datos, ruta)
+        except (IndexError, KeyError):  # iba dentro de un elemento que ya se quitó
+            continue
+        largo = len(_texto(filas))
+        nuevas = _primeras_que_caben(filas, largo - (total - limite))
+        if len(_texto(nuevas)) >= largo:  # quitar una fila corta no compensa la cuenta que la sustituye
+            continue
+        datos = _con_lista(datos, ruta, nuevas)
+        total += len(_texto(nuevas)) - largo
+        if total <= limite:
             return datos
-        filas = _en(datos, ruta)
-        for k in range(len(filas) - 1, 0, -1):
-            datos = _con_lista(datos, ruta, [*filas[:k], _aviso_no_vistas(len(filas) - k)])
-            if cabe(datos):
-                return datos
-    return datos if cabe(datos) else None
+    return None
 
 
 def _sumar_mientras_quepa(base: dict, campo: str, items: list, cabe: Callable[[dict], bool]) -> dict:
@@ -117,10 +158,9 @@ def repartir(hechos: dict, max_chars: int) -> dict | None:
     # todos modos, con sitio para los avisos (el de paginación); 3) acortados, con el tope entero
     con_datos = {**nucleo, "datos": datos}
     if not cabe_en(max_chars)(con_datos):
+        envoltura = len(_texto({**nucleo, "datos": None})) - len("null")
         for limite in (max_chars - reserva, max_chars):
-            cabe_limite = cabe_en(limite)
-            acortados = acortar_lo_mas_pesado(datos, lambda d: cabe_limite({**nucleo, "datos": d}))  # noqa: B023
-            if acortados is not None:
+            if (acortados := acortar_lo_mas_pesado(datos, limite - envoltura)) is not None:
                 break
         else:
             return None
