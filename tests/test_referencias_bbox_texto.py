@@ -55,3 +55,20 @@ def test_la_observacion_dice_que_zona_fue_cada_referencia():
         "`aoi_geojson` = la zona VISIBLE del mapa en ese momento (un rectángulo, no un lugar)"]
     assert _zonas_usadas(est, {"aoi_geojson": "ds_1"}, working) == ["`aoi_geojson` = la capa «Chía»"]
     assert _zonas_usadas(est, {"aoi_geojson": {"type": "Polygon"}}, working) == []  # no era referencia
+
+
+def test_la_observacion_dice_que_un_bbox_es_solo_el_rectangulo_de_la_zona():
+    """Navegador 2026-11-03: «a menos de 5 km» contra un `*_en_zona` que pide `bbox`: el servicio recibe el
+    rectángulo del buffer y lo de sus esquinas queda hasta ~1,41·N; la observación lo dice como hecho."""
+    from geo_copilot.platform.mcp.ejecucion import _zonas_usadas
+
+    working = {"map_context": {"layers": [{"id": "ds_b", "name": "Buffer 5000 m"}]}}
+    caja = [-74.045, 4.815, -73.955, 4.905]
+    for acepta in (["bbox"], ["bbox", "layer_ref"]):  # Terrnova (inferido) y los servidores propios
+        est = SimpleNamespace(geo={"inputs": {"bbox": {"accepts": acepta}}})
+        (zona,) = _zonas_usadas(est, {"bbox": "ds_b"}, working, {"bbox": caja})
+        assert zona.startswith("`bbox` = la capa «Buffer 5000 m» (el servicio recibió solo su RECTÁNGULO")
+        assert "-74.04500, 4.81500, -73.95500, 4.90500" in zona
+    est = SimpleNamespace(geo={"inputs": {"aoi": {"accepts": ["geometry", "bbox"]}}})  # recibe la forma
+    assert _zonas_usadas(est, {"aoi": "ds_b"}, working, {"aoi": {"type": "FeatureCollection"}}) == [
+        "`aoi` = la capa «Buffer 5000 m»"]

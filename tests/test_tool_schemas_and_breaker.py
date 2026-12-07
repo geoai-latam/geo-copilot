@@ -108,4 +108,4 @@ def test_breaker_from_settings():
 
 def test_breaker_from_settings_defaults_when_missing():
     cb = CircuitBreaker.from_settings(object())
-    assert cb.max_tool_calls == 12 and cb.max_tokens == 0
+    assert cb.max_tool_calls == 20 and cb.max_tokens == 0

@@ -395,9 +395,13 @@ stateDiagram-v2
 **Guardas del bucle:**
 
 - **`CircuitBreaker`** (`orchestrator/circuit_breaker.py`): acota por
-  `react_max_tool_calls` (default **8**) y `react_token_budget` (0 = sin límite de
-  tokens). Al saltar, cierra el turno con un mensaje honesto de límite (nunca un
-  bucle infinito).
+  `react_max_tool_calls` (default **20**) y `react_token_budget` (0 = sin límite de
+  tokens). El modelo ve en cada observación cuántas llamadas lleva y cuánto le queda
+  al turno. Al saltar el tope de llamadas, o si otro paso ya no cabe en
+  `total_execution_timeout` (`nodes/tope_turno.py`), el modelo responde UNA vez más,
+  solo con `answer`, con lo consultado; si falla, cierra con el mensaje honesto de
+  límite (nunca un bucle infinito). Con el presupuesto de tokens agotado no se hace
+  esa llamada extra.
 - **`DecisionTrace`** (`core/agent_audit.py`): audita cada paso (traza sanitizada)
   y la deja en `decision_trace` — es la que la API expone como `reasoning_trace`.
 - **Juez composicional** (`react_max_reflections`, default **1**): cuando el LLM
@@ -675,7 +679,7 @@ Todos en `core/config.py` (ver también [09-configuracion-y-deploy](09-configura
 |-----------|---------|--------|
 | `react_policy` | `"hybrid"` | `"off"` = router clásico siempre · `"hybrid"` = complejas → ReAct · `"always"` = todo ReAct |
 | `react_mode` | `False` | Flag legado; `True` equivale a `react_policy="always"` (precedencia) |
-| `react_max_tool_calls` | `8` | Circuit breaker del bucle ReAct (máx. tool-calls por turno) |
+| `react_max_tool_calls` | `20` | Circuit breaker del bucle ReAct (máx. tool-calls por turno) |
 | `react_token_budget` | `0` | Presupuesto de tokens del turno ReAct (0 = sin límite) |
 | `react_max_reflections` | `1` | Máx. re-trabajos por el juez composicional (0 = off) |
 | `hitl_mode` | `"blocking"` | Mecanismo HITL: `"blocking"` (producción) o `"interrupt"` (spike) |

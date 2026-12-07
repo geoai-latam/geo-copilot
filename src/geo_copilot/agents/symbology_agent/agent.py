@@ -52,6 +52,14 @@ from geo_copilot.agents.symbology_agent.diseno import (  # noqa: F401
 from geo_copilot.agents.symbology_agent.paletas import PaletasMixin
 
 
+def _relleno_del_diseno(design: dict) -> float | None:
+    """La opacidad del relleno que decidió el LLM (0..1; 0 = solo contorno), o None si no la fijó."""
+    valor = design.get("fill_opacity")
+    if isinstance(valor, bool) or not isinstance(valor, int | float):
+        return None
+    return min(1.0, max(0.0, float(valor)))
+
+
 def _plan_del_diseno(design: dict, preferences: dict) -> tuple[SymbologyType, Any, ClassificationMethod | None,
                                                        ColorScheme, int]:
     """El plan del LLM (tipo, campo, método, paleta, nº de clases) con los overrides del caller."""
@@ -294,7 +302,7 @@ class SymbologyAgent(ClasificacionMixin, AnalisisMixin, DisenoMixin, PaletasMixi
         use_manual = bool(manual_spec) and bool(classification_field)
 
         base_color = await self._color_base(use_manual, preferences, query, color_scheme)
-        self._estilo_base(config, geom_type, base_color)
+        self._estilo_base(config, geom_type, base_color, _relleno_del_diseno(design))
 
         # Aplicar la simbología según el tipo elegido por el LLM.
         fields_info = analysis.get("fields", {}) or {}
@@ -320,13 +328,15 @@ class SymbologyAgent(ClasificacionMixin, AnalisisMixin, DisenoMixin, PaletasMixi
             base_color = user_color if user_color else get_color_palette(color_scheme, 1)[0]
         return base_color
 
-    def _estilo_base(self, config: SymbologyConfig, geom_type: str, base_color: str) -> None:
-        """El estilo base por geometría (lo que no cae en ninguna clase)."""
+    def _estilo_base(self, config: SymbologyConfig, geom_type: str, base_color: str,
+                     relleno: float | None = None) -> None:
+        """El estilo base por geometría (lo que no cae en ninguna clase). `relleno` = la opacidad del
+        relleno que decidió el LLM (0 = solo contorno); None = la del mapa por defecto."""
         # Estilo base por geometría — siempre presente como fallback visual
         # incluso cuando hay clasificación (el frontend usa fill.color base
         # para features que no caen en ningún break).
         if geom_type in ["Polygon", "MultiPolygon"]:
-            config.fill = FillStyle(color=base_color, opacity=0.6)
+            config.fill = FillStyle(color=base_color, opacity=relleno)
             config.stroke = StrokeStyle(color=self._darken_color(base_color), width=2)
         elif geom_type in ["LineString", "MultiLineString"]:
             config.stroke = StrokeStyle(color=base_color, width=3, opacity=0.9)

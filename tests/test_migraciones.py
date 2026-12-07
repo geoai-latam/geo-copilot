@@ -21,9 +21,9 @@ def test_la_cadena_de_revisiones_es_lineal_y_llega_a_la_plataforma():
     from alembic.script import ScriptDirectory
 
     guion = ScriptDirectory.from_config(migraciones._config("postgresql+psycopg://x@y/z"))
-    assert guion.get_heads() == ["0002_plataforma_f6"]
+    assert guion.get_heads() == ["0003_pins_aprobado"]
     cadena = [r.revision for r in guion.walk_revisions()]
-    assert cadena == ["0002_plataforma_f6", "0001_base_workspace"]
+    assert cadena == ["0003_pins_aprobado", "0002_plataforma_f6", "0001_base_workspace"]
 
 
 @pytest.mark.parametrize("nombre", ["06_workspace.sql", "10_plataforma.sql"])
@@ -57,7 +57,7 @@ def test_en_una_base_nueva_crea_la_plataforma_y_registra_la_version():
             version = c.execute("select version_num from alembic_version").fetchone()[0]
             tablas = c.execute("select count(*) from information_schema.tables "
                                "where table_schema='plataforma'").fetchone()[0]
-        assert esquemas == {"ws_meta", "plataforma"} and version == "0002_plataforma_f6" and tablas >= 4
+        assert esquemas == {"ws_meta", "plataforma"} and version == "0003_pins_aprobado" and tablas >= 4
     finally:
         admin.execute(f'DROP DATABASE IF EXISTS "{base}" WITH (FORCE)')
         admin.close()
