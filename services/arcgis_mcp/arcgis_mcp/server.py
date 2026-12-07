@@ -38,18 +38,20 @@ from geo_mcp_kit import (
     feature_ref,
     geo_meta,
     geo_result,
+    herramientas_en_hilo,
     respond_json,
+    table,
 )
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import CallToolResult, ToolAnnotations
 
-from arcgis_mcp import hub, rest
+from arcgis_mcp import estadisticas, hub, rest
 from arcgis_mcp.red import UrlNoPermitida, ip_validada
 
 logger = logging.getLogger("arcgis_mcp")
 SCOPES = {"arcgis_search_items": "arcgis:read", "arcgis_describe_service": "arcgis:read",
-          "arcgis_query_features": "arcgis:read"}
+          "arcgis_query_features": "arcgis:read", "arcgis_estadisticas": "arcgis:read"}
 MAX_EN_LINEA = 5000          # hasta aquí, capa en la respuesta; más, GeoJSON por referencia
 MAX_BYTES_EN_LINEA = 8_000_000  # y que pese hasta esto (polígonos detallados: pocos y enormes)
 TTL_RESULTADOS_S = 3600
@@ -121,16 +123,18 @@ def arcgis_describe_service(url: str) -> CallToolResult:
                  "EPSG:4326, con el filtro hecho EN el servicio: `where` (SQL de ArcGIS sobre sus campos), "
                  "`bbox` [minx,miny,maxx,maxy] EPSG:4326 y `out_fields`. Hasta `max_features` (máx. "
                  f"{rest.MAX_ELEMENTOS}); si piden la capa entera, no lo bajes: lo grande viaja como archivo. "
-                 "Los hechos dicen cuántos hay en el servicio y si vino todo."),
+                 "Los hechos dicen cuántos hay en el servicio y si vino todo. `geometria`: completa, "
+                 "simplificada (~55 m, para áreas grandes) o ninguna (solo atributos)."),
     annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True),
     meta=geo_meta(inputs={"bbox": ["bbox", "layer_ref"]}, outputs=["feature_collection", "feature_ref"],
                   cost="medium"),
 )
 def arcgis_query_features(url: str, where: str | None = None, bbox: list[float] | None = None,
-                          out_fields: list[str] | None = None, max_features: int = 2000) -> CallToolResult:
+                          out_fields: list[str] | None = None, max_features: int = 2000,
+                          geometria: str = "completa") -> CallToolResult:
     def _consultar() -> dict:
         fc, hechos = rest.consultar(_url_permitida(url), where=where, bbox=bbox, out_fields=out_fields,
-                                    max_features=max_features)
+                                    max_features=max_features, geometria=geometria)
         nombre = str(hechos.get("capa") or "ArcGIS")
         # pocos elementos pero PESADOS (rama arcgis-busqueda, V5: 1882 polígonos del RUNAP = 110 MB) no
         # caben en la respuesta MCP: el cliente se cansaba de esperar. Lo grande, por número o por peso,
@@ -148,6 +152,25 @@ def arcgis_query_features(url: str, where: str | None = None, bbox: list[float] 
                                        feature_count=len(fc["features"]))], facts=hechos)
 
     return compact_result(runner.run(_consultar))
+
+
+@mcp.tool(
+    description=("Estadísticas por grupo de una capa o tabla ArcGIS, calculadas EN el servicio: `agrupar` (campos) "
+                 "y `medidas` [{tipo: count|sum|min|max|avg|stddev|var, campo, nombre}], con `where` y `orden`. "
+                 "P. ej. hectáreas por rango de precio en un municipio, sin traer los polígonos. Los hechos dicen "
+                 "cuántas filas resume y si vinieron todos los grupos."),
+    annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True),
+    meta=geo_meta(inputs={}, outputs=["table"], cost="low"),
+)
+def arcgis_estadisticas(url: str, agrupar: list[str], medidas: list[dict], where: str | None = None,
+                        orden: list[str] | None = None, max_grupos: int = estadisticas.MAX_GRUPOS) -> CallToolResult:
+    def _calcular() -> dict:
+        filas, hechos = estadisticas.estadisticas(_url_permitida(url), agrupar=agrupar, medidas=medidas, where=where,
+                                          orden=orden, max_grupos=max_grupos)
+        columnas = sorted({k for f in filas for k in f})
+        return geo_result([table(columnas, filas)], facts=hechos)
+
+    return compact_result(runner.run(_calcular))
 
 
 _candado_purga = threading.Lock()
@@ -189,7 +212,7 @@ def build_app():
         raise RuntimeError("arcgis-mcp no arranca sin claves (ARCGIS_MCP_KEYS)")
     ruta = ExtraRoute(lambda p: (m.group(1) if (m := _RESULTADO_RE.match(p)) else None), _servir_resultado,
                       requires_tool="arcgis_query_features", weight=0.2)
-    return GeoMcpAuth(mcp.streamable_http_app(), keys, RateLimiter(), service="arcgis-mcp", routes=(ruta,))
+    return GeoMcpAuth(herramientas_en_hilo(mcp).streamable_http_app(), keys, RateLimiter(), service="arcgis-mcp", routes=(ruta,))
 
 
 if __name__ == "__main__":  # pragma: no cover

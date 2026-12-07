@@ -6,6 +6,7 @@ del LLM recibe solo el dict ya cargado, sin rutas ni un cargador.
 
 from __future__ import annotations
 
+import json
 import os
 import uuid
 from datetime import UTC, datetime
@@ -16,6 +17,7 @@ import geopandas as gpd
 import pytest
 from shapely.geometry import Point
 
+from geo_copilot.agents.gis_agent import sandbox_procesos as procesos
 from geo_copilot.agents.gis_agent import sandbox_runner as runner
 from geo_copilot.agents.python_agent import agent as pa
 from geo_copilot.platform.contracts import FieldInfo, LayerRef, Provenance, WorkspaceTable
@@ -66,23 +68,54 @@ def _correr(payload: dict) -> dict:
 # --- runner ---------------------------------------------------------------
 
 
-def test_el_runner_entrega_los_datasets_cargados(raiz):
+@pytest.fixture
+def exportados(raiz, monkeypatch):
+    """`app` exporta en `raiz` (su `workspace_export_dir`)."""
+    monkeypatch.setattr(procesos.settings, "workspace_export_dir", raiz)
+    return raiz
+
+
+def test_el_runner_entrega_los_datasets_cargados(exportados):
     out = _correr({
         "code": "total = float(datasets['A'].valor.sum() + datasets['B'].valor.sum())",
-        "datasets": {"A": f"{WS}/{DS_A}.parquet", "B": f"{WS}/{DS_B}.parquet"},
-        "datasets_root": raiz,
+        "datasets": procesos.datasets_en_bytes({"A": f"{WS}/{DS_A}.parquet", "B": f"{WS}/{DS_B}.parquet"}),
     })
     assert out["success"], out
     assert out["results"]["total"] == 66.0
     assert "datasets" not in out["results"]  # no se devuelve la entrada
 
 
+def test_el_payload_lleva_los_datos_no_rutas_que_el_sandbox_pudiera_seguir(exportados):
+    """Auditoría 2026-12-06: con el volumen del workspace montado en el sandbox, el código
+    del LLM listaba y leía los datasets de otras sesiones. Ahora viajan los bytes."""
+    payload = json.loads(procesos.SandboxProcesosMixin._build_payload(
+        SimpleNamespace(timeout=5, max_output_size=10, memory_mb=64), "x = 1", {}, {"A": f"{WS}/{DS_A}.parquet"},
+    ))
+    assert "datasets_root" not in payload and WS not in json.dumps(payload["datasets"])
+    assert set(payload["datasets"]) == {"A"}
+
+
 @pytest.mark.parametrize("ruta", [
     "../etc/passwd", "/etc/passwd", f"{WS}/../{WS}/{DS_A}.parquet", f"{WS}/{DS_A}.csv", "x.parquet",
 ])
-def test_el_runner_solo_lee_rutas_del_store(raiz, ruta):
-    out = _correr({"code": "x = 1", "datasets": {"A": ruta}, "datasets_root": raiz})
-    assert not out["success"] and "ruta de dataset no válida" in out["error"]
+def test_solo_se_envian_rutas_del_store(exportados, ruta):
+    with pytest.raises(procesos.DatasetsNoEnviables, match="ruta de dataset no válida"):
+        procesos.datasets_en_bytes({"A": ruta})
+
+
+def test_datasets_demasiado_grandes_se_dicen_no_se_truncan(exportados, monkeypatch):
+    monkeypatch.setattr(procesos.settings, "sandbox_max_datasets_mb", 0)
+    with pytest.raises(procesos.DatasetsNoEnviables, match="filtra"):
+        procesos.datasets_en_bytes({"A": f"{WS}/{DS_A}.parquet"})
+
+
+@pytest.mark.asyncio
+async def test_si_no_se_pueden_enviar_la_corrida_falla_con_el_motivo(exportados, monkeypatch):
+    monkeypatch.setattr(procesos.settings, "sandbox_max_datasets_mb", 0)
+    caja = SimpleNamespace(timeout=5, max_output_size=10, memory_mb=64)
+    caja._build_payload = procesos.SandboxProcesosMixin._build_payload.__get__(caja)
+    out = await procesos.SandboxProcesosMixin._run_in_docker(caja, "x = 1", {}, {"A": f"{WS}/{DS_A}.parquet"})
+    assert out["success"] is False and "0 MB" in out["error"]
 
 
 def test_sin_datasets_el_runner_no_cambia(raiz):
@@ -170,7 +203,7 @@ async def test_export_geoparquet_real_y_purga(workspace_pool, tmp_path):
     ref = await store.ingest_features(ws, "Puntos", fc, crs="EPSG:4326", provenance=prov)
 
     relativa = await store.export_geoparquet(ws, ref.id, str(tmp_path))
-    assert runner._DATASET_PATH_RE.match(relativa), relativa  # el runner la aceptará
+    assert procesos._DATASET_PATH_RE.match(relativa), relativa  # se podrá enviar al sandbox
     gdf = gpd.read_parquet(tmp_path / relativa)
     assert len(gdf) == 5 and gdf.crs.to_epsg() == 4326
     assert list(gdf.n) == [0, 1, 2, 3, 4] and gdf.geometry.iloc[1].x == pytest.approx(-74.001)

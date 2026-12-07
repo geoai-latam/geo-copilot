@@ -46,6 +46,8 @@ def portal(monkeypatch, tmp_path):
             return _resp({"type": "FeatureCollection", "features": [
                 {"type": "Feature", "geometry": {"type": "Point", "coordinates": [-75.59, 6.17]},
                  "properties": {"nombre_ie": "IE 1"}}]})
+        if "$query" in p:
+            return _resp(FILAS[:1])
         if url.endswith(".json"):
             return _resp(FILAS[: int(p["$limit"])])
         raise AssertionError(url)
@@ -185,3 +187,95 @@ def test_las_herramientas_dicen_los_ids_de_los_portales_y_la_busqueda_los_no_con
     assert "«bogota»" in descripciones["datos_describir"]
     sc = srv.datos_buscar("colegios", portal="datos.gov.co").structuredContent
     assert sc["facts"]["portales_no_consultados"] == ["bogota"]  # V5: concluía «no hay» mirando un solo portal
+
+
+PORTAL = {"id": "datos.gov.co"}
+
+
+def test_un_agregado_resume_todo_y_no_es_una_muestra():
+    """Terranova F1.3: `count(*)` sobre 12 149 contratos devuelve 1 fila; antes decía «vinieron 1 de
+    12149: no es el conjunto completo»."""
+    h = filas.hechos("jbjy-vk9h", PORTAL, [{"contratos": "12149"}], 12149, 5000, "ciudad='Chía'",
+                     select="count(*) as contratos, sum(valor_del_contrato) as valor_total")
+    assert h["completo"] is True and "aviso" not in h and h["filas_que_resume"] == 12149
+    assert h["completitud"] == {"vistos": 1, "total": 1, "truncado": False}
+    assert h["consulta"]["select"].startswith("count(*)")
+
+
+def test_un_agregado_con_grupos_hasta_el_tope_puede_estar_cortado():
+    h = filas.hechos("x", PORTAL, [{}] * 10, 500, 10, None, select="ciudad, count(*) group by ciudad")
+    assert h["completo"] is False and h["completitud"]["truncado"] is True and h["completitud"]["total"] is None
+
+
+def test_completitud_de_filas_normales():
+    assert filas.hechos("x", PORTAL, [{}] * 3, 3, 10, None)["completitud"] == {
+        "vistos": 3, "total": 3, "truncado": False}
+    muestra = filas.hechos("x", PORTAL, [{}] * 10, 50, 10, None)["completitud"]
+    assert muestra == {"vistos": 10, "total": 50, "truncado": True, "motivo": "max_filas=10"}
+
+
+def test_si_el_total_cambio_entre_peticiones_no_se_usa():
+    """Conteo y filas son dos peticiones: con 5 filas y un total de 4, el total no sirve."""
+    c = filas.hechos("x", PORTAL, [{}] * 5, 4, 10, None)["completitud"]
+    assert c == {"vistos": 5, "total": None, "truncado": False}
+
+
+def test_un_agregado_no_lleva_orden_por_id(portal):
+    """Terranova (canario SECOP): `$order=:id` con count/sum da HTTP 400 en SODA («not in group by»)."""
+    srv.datos_consultar("g8hy-gwg8", select="count(*) as n")
+    q = [p for u, p in portal if u.endswith(".json") and "$select" in p][0]
+    assert "$order" not in q and q["$select"] == "count(*) as n"
+
+
+def test_un_agregado_con_grupo_pasa_group_having_y_ordena_por_el_grupo(portal):
+    """Terranova F5 (G1): ICFES y transacciones por grupo, sin grupos chicos (n mínimo)."""
+    sc = srv.datos_consultar("g8hy-gwg8", select="departamento, count(*) AS n", group="departamento",
+                             having="count(*) >= 10").structuredContent
+    q = [p for u, p in portal if u.endswith(".json") and "$select" in p and p["$select"] != "count(*)"][0]
+    assert q["$group"] == "departamento" and q["$having"] == "count(*) >= 10"
+    assert q["$order"] == "departamento"  # páginas estables sin `:id`
+    assert sc["facts"]["consulta"]["group"] == "departamento"
+    assert sc["facts"]["consulta"]["having"] == "count(*) >= 10"
+
+
+@pytest.mark.parametrize(("argumentos", "texto"), [
+    ({"select": "departamento", "group": "departamento"}, "necesitan un `select` con agregados"),
+    ({"select": "count(*) AS n", "having": "count(*) > 1"}, "hace falta `group`"),
+])
+def test_grupos_mal_pedidos_son_errores_de_la_peticion(portal, argumentos, texto):
+    sc = srv.datos_consultar("g8hy-gwg8", **argumentos).structuredContent
+    assert texto in sc["error"] and sc["codigo"] == "parametro_invalido"
+
+
+def test_la_etapa_previa_deduplica_antes_de_agregar(portal):
+    """Terranova (spec 07): el ICFES repite a cada estudiante en 20194; se agrupa por estudiante y luego
+    se cuenta y promedia. SoQL lo hace en el portal con `$query` encadenado (`… |> SELECT …`)."""
+    sc = srv.datos_consultar(
+        "g8hy-gwg8", where="municipio = '25175'",
+        previo_select="periodo, estu_consecutivo, avg(punt_global::number) AS g",
+        previo_group="periodo, estu_consecutivo",
+        select="periodo, count(*) AS estudiantes, avg(g) AS promedio", group="periodo",
+        having="count(*) >= 10").structuredContent
+    (q,) = [p for u, p in portal if "$query" in p]
+    assert q["$query"] == (
+        "SELECT periodo, estu_consecutivo, avg(punt_global::number) AS g WHERE (municipio = '25175') "
+        "GROUP BY periodo, estu_consecutivo |> SELECT periodo, count(*) AS estudiantes, avg(g) AS promedio "
+        "GROUP BY periodo HAVING count(*) >= 10 ORDER BY periodo LIMIT 5000 OFFSET 0")
+    assert sc["facts"]["consulta"]["previo_group"] == "periodo, estu_consecutivo"
+
+
+@pytest.mark.parametrize(("argumentos", "texto"), [
+    ({"previo_select": "a, count(*) AS n", "select": "count(*) AS m", "group": "a"}, "juntos"),
+    ({"previo_select": "a", "previo_group": "a", "select": "a"}, "hacen falta `select` con agregados"),
+])
+def test_etapa_previa_mal_pedida_es_error_de_la_peticion(portal, argumentos, texto):
+    sc = srv.datos_consultar("g8hy-gwg8", **argumentos).structuredContent
+    assert texto in sc["error"] and sc["codigo"] == "parametro_invalido"
+
+
+def test_distinct_no_es_un_corte(portal):
+    """Terranova (spec 07): con `select distinct`, que lleguen menos filas que las del filtro no es un corte."""
+    sc = srv.datos_consultar("g8hy-gwg8", select="distinct nombre_ie", where="municipio = 'ENVIGADO'").structuredContent
+    q = [p for u, p in portal if u.endswith(".json") and "$select" in p and p["$select"] != "count(*)"][0]
+    assert "$order" not in q
+    assert sc["facts"]["completo"] is True and sc["facts"]["filas_que_resume"] == 70

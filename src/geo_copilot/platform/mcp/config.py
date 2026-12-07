@@ -89,11 +89,33 @@ class HitlPolicy(_Estricto):
         return v
 
 
+class PaginarPolicy(_Estricto):
+    """Plan cliente Terrnova, PR 7: el núcleo trae la capa ENTERA cuando la fuente dice que hay más.
+
+    Solo en las tools que producen capa y declaran el argumento de página, y solo si el LLM no pidió una
+    página concreta (ni el tamaño, ni alguno de `no_si`). El presupuesto es por capa.
+    """
+
+    #: Los argumentos de página y de tamaño de página, como los nombra el esquema del servidor.
+    pagina: str = "pagina"
+    por_pagina: str = "por_pagina"
+    #: Argumentos del LLM con los que NO se pagina (p. ej. una lista de municipios: cada uno cobra).
+    no_si: list[str] = Field(default_factory=list)
+    max_elementos_capa: int = Field(default=5000, gt=0, le=200_000)
+    max_paginas: int = Field(default=10, ge=1, le=200)
+    max_creditos_por_capa: float = Field(default=40, ge=0)
+
+
 class Policy(_Estricto):
     default_risk: Riesgo = "compute"
     hitl: HitlPolicy = Field(default_factory=HitlPolicy)
     timeout_s: float = Field(default=60, gt=0, le=900)
     max_result_mb: float = Field(default=20, gt=0, le=200)
+    #: Tope para descubrir las tools. En la red interna más de 20 s es un servidor colgado; uno
+    #: remoto con un catálogo grande necesita más (300 KB de esquemas tardan unos 12 s).
+    listar_timeout_s: float = Field(default=20, gt=0, le=120)
+    #: None = una sola llamada (lo que pidió el LLM); con valor, el núcleo pagina la capa hasta el total.
+    paginar: PaginarPolicy | None = None
 
 
 class TilesConfig(_Estricto):
@@ -127,6 +149,15 @@ class ServerConfig(_Estricto):
     adapter: Literal["tabular_geo"] | None = None
     #: `geometry`: declaración por defecto ({column, encoding, crs, lat_column}) si el LLM no da una.
     adapter_options: dict[str, Any] = Field(default_factory=dict)
+    #: Argumentos que la configuración fija en toda tool que los declara, digan lo que digan los del
+    #: LLM. Son del cliente, no de la pregunta: un mapa necesita la geometría aunque el esquema de un
+    #: servidor la deje en `false` (el LLM copiaba ese valor y la capa salía sin forma).
+    argumentos_fijos: dict[str, Any] = Field(default_factory=dict)
+    #: Por encima del umbral de herramientas, el agente solo ve las que activa. Un servidor con pocas
+    #: herramientas y de uso general (los datos propios del usuario, el geocodificador) puede quedar
+    #: siempre a la vista: con un catálogo remoto grande conectado, «sedes educativas» activaba las de
+    #: salud del catálogo y el agente decía no tener la fuente que sí tenía (navegador, 2026-11-02).
+    siempre_visible: bool = False
     enabled: bool = True
     #: F6 (S6.2): conexión dada de alta por una ORGANIZACIÓN (no por la plataforma): solo va a
     #: destinos públicos por https y a la IP validada (platform/conexiones/red.py).

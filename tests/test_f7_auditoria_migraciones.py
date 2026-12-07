@@ -214,7 +214,7 @@ def test_init_db_primero_y_luego_migrar_como_en_un_despliegue_limpio(base_nueva)
             c.execute(migraciones.script_sql(nombre))
     # y después el servicio `migrar`, sobre una BD con los esquemas pero sin alembic_version
     migraciones.migrar(base_nueva.replace("postgresql://", "postgresql+psycopg://", 1))
-    assert _estado(base_nueva) == ("0002_plataforma_f6", 4, True)
+    assert _estado(base_nueva) == ("0003_pins_aprobado", 4, True)
 
 
 @pytest.mark.postgis
@@ -223,11 +223,11 @@ def test_las_revisiones_se_pueden_reejecutar_de_verdad(base_nueva):
 
     destino = base_nueva.replace("postgresql://", "postgresql+psycopg://", 1)
     migraciones.migrar(destino)
-    # sin la versión registrada Alembic vuelve a correr 0001 y 0002 enteras (no un no-op)
+    # sin la versión registrada Alembic vuelve a correr 0001, 0002 y 0003 enteras (no un no-op)
     with psycopg.connect(base_nueva, autocommit=True) as c:
         c.execute("DROP TABLE alembic_version")
     migraciones.migrar(destino)
-    assert _estado(base_nueva) == ("0002_plataforma_f6", 4, True)
+    assert _estado(base_nueva) == ("0003_pins_aprobado", 4, True)
 
 
 def test_la_guia_de_migraciones_de_desarrollo_apunta_a_su_postgis():

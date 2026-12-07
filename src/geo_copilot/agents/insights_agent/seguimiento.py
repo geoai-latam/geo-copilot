@@ -79,6 +79,27 @@ def _contexto_seguimiento(query: str, previous_sql: str | None, previous_results
     return context
 
 
+def _a_ejecutar(motivo: str) -> dict[str, Any]:
+    """El seguimiento no lo responde con texto: el turno pasa a quien consulta y mide."""
+    motivo = motivo[:300]
+    logger.info(f"[InsightsAgent] follow_up necesita ejecutar: {motivo}")
+    return {"current_agent": "insights_agent", "necesita_ejecutar": True, "motivo_ejecutar": motivo}
+
+
+def _respuesta_de_texto(texto: str, previous_sql: str | None) -> dict[str, Any]:
+    """El seguimiento responde con su texto."""
+    return {
+        "current_agent": "insights_agent",
+        "final_response": texto,
+        "messages": [{
+            "agent": "insights_agent",
+            "content": texto,
+            "data": {"type": "follow_up", "previous_sql": previous_sql is not None},
+            "success": True
+        }]
+    }
+
+
 def _error_seguimiento(e: Exception) -> dict[str, Any]:
     """Fallo honesto del seguimiento (sin plantillas que parezcan análisis)."""
     return {
@@ -137,21 +158,14 @@ class SeguimientoMixin:
             if decision.get("necesita_ejecutar") is True:
                 # V5 FH.4: el seguimiento respondía «**X hectáreas**» porque no puede medir.
                 # Lo decide el LLM (no una regla): el turno pasa a quien sí mide.
-                motivo = str(decision.get("motivo") or "")[:300]
-                logger.info(f"[InsightsAgent] follow_up necesita ejecutar: {motivo}")
-                return {"current_agent": "insights_agent", "necesita_ejecutar": True, "motivo_ejecutar": motivo}
+                return _a_ejecutar(str(decision.get("motivo") or ""))
             texto = str(decision.get("respuesta") or response.content).strip()
+            # B3: el borrador pasa por un juicio aparte que lo compara con los hechos que se le dieron;
+            # un dato que no está ahí se consulta en vez de entregarse.
+            from geo_copilot.core.verificador_hechos import dato_sin_respaldo
 
-            return {
-                "current_agent": "insights_agent",
-                "final_response": texto,
-                "messages": [{
-                    "agent": "insights_agent",
-                    "content": texto,
-                    "data": {"type": "follow_up", "previous_sql": previous_sql is not None},
-                    "success": True
-                }]
-            }
+            falta = await dato_sin_respaldo(self.llm_client, context, texto)
+            return _a_ejecutar(falta) if falta else _respuesta_de_texto(texto, previous_sql)
 
         except Exception as e:  # captura amplia a propósito: llamada al LLM (red/proveedor/timeout); se falla honestamente al usuario
             # Antes había un fallback que armaba a mano una respuesta tipo

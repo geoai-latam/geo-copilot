@@ -16,7 +16,7 @@ import {
 } from '@/stores'
 import { useChatStore } from '@/stores'
 import { approvalApi } from '@/services/api'
-import { seguirTurnoRemoto } from '@/lib/runQuery'
+import { avisarEnChat, avisoSolicitudCerrada, cerrarAprobacionLocal, soltarAprobacion } from '@/lib/aprobacionCerrada'
 import { logger } from '@/utils/logger'
 import { buildImpactCells } from './ApprovalPanel.helpers'
 import type { ApprovalStatus } from '@/types'
@@ -30,7 +30,6 @@ import type { ApprovalStatus } from '@/types'
 export function ApprovalPanel() { // eslint-disable-line complexity -- deuda congelada (F1); partir, no subir
   const pendingApprovals = usePendingApprovals()
   const removePendingApproval = useUIStore((s) => s.removePendingApproval)
-  const setShowApprovalPanel = useUIStore((s) => s.setShowApprovalPanel)
   const addMessage = useChatStore((s) => s.addMessage)
   const setChatStatus = useChatStore((s) => s.setChatStatus)
   // Fase 1 SEC-3: el backend ata cada aprobación a la sesión que la
@@ -62,46 +61,22 @@ export function ApprovalPanel() { // eslint-disable-line complexity -- deuda con
     setChatStatus('error')
   }
 
-  // Auditoría 2026-09-08 §5 (2): resuelta la aprobación, la espera vuelve a
-  // ser del servidor — la petición HTTP del chat sigue viva hasta que el
-  // grafo continúe. Si quedan más solicitudes en cola, el chip se queda
-  // diciendo que espera al usuario, porque es verdad.
-  const afterResolved = (a: ApprovalStatus) => {
-    // V5 F3 (Chrome): leer la cola ACTUAL, no la del cierre. Si llegaba otra
-    // solicitud mientras viajaba el POST de la primera, `pendingApprovals` del
-    // cierre aún tenía 1 elemento → se cerraba el panel con la SEGUNDA
-    // pendiente, invisible, y el turno quedaba colgado hasta el timeout HITL.
-    if (useUIStore.getState().pendingApprovals.length !== 0) return
-    setShowApprovalPanel(false)
-    const chat = useChatStore.getState()
-    // la consulta HTTP de esta pestaña (o un turno que ya se sigue) continúa
-    if (chat.isLoading) {
-      setChatStatus('searching')
-      return
-    }
-    // F7 (auditoría): el servidor ya dijo que esta aprobación no retoma nada (rechazo de una
-    // huérfana, turno perdido): nada queda «Consultando…».
-    if (chat.aprobacionesSinTurno.includes(a.approval_id)) {
-      setChatStatus('ready')
-      return
-    }
-    const turnoId = a.turno_id ?? null
-    // F7 (auditoría): su resultado ya llegó por el WebSocket ANTES que la respuesta de este POST
-    // (p. ej. un rechazo, que termina el turno al instante): no hay nada que seguir.
-    if (turnoId && chat.turnosTerminados.includes(turnoId)) {
-      setChatStatus('ready')
-      return
-    }
-    // Sin consulta en vuelo aquí (se recargó la pestaña, o el servidor se reinició): el turno
-    // sigue en el servidor y su resultado llega por el WebSocket, ligado a su turno.
-    seguirTurnoRemoto(turnoId)
-  }
+  // Resuelta la aprobación, la espera vuelve a ser del servidor (lib/aprobacionCerrada).
+  const afterResolved = soltarAprobacion
 
   // UI-HITL-CLOSE: los errores de submit (404 expirada, 403 sesión ajena, 500,
   // red) se tragaban con solo logger.error — el spinner se quitaba y no pasaba
   // nada visible, la app parecía colgada. Ahora se notifican en el chat.
-  const notifyApprovalError = (verb: string, error: unknown) => {
+  const notifyApprovalError = (verb: string, error: unknown, a: ApprovalStatus) => {
     logger.error(`[ApprovalPanel] ${verb} error:`, error)
+    // 2026-11-29: la solicitud ya no existe (expiró, o se respondió por otra vía) — no es la red.
+    // Se cierra el panel y se dice lo que pasó, en vez de dejarlo abierto pidiendo reintentar.
+    const aviso = avisoSolicitudCerrada(error)
+    if (aviso) {
+      cerrarAprobacionLocal(a.approval_id)
+      avisarEnChat(aviso)
+      return
+    }
     addMessage({
       id: `msg-${Date.now()}`,
       role: 'assistant',
@@ -130,7 +105,7 @@ export function ApprovalPanel() { // eslint-disable-line complexity -- deuda con
         afterResolved(a)
       }
     } catch (error) {
-      notifyApprovalError('aprobar', error)
+      notifyApprovalError('aprobar', error, a)
     } finally {
       setProcessing(null)
     }
@@ -157,7 +132,7 @@ export function ApprovalPanel() { // eslint-disable-line complexity -- deuda con
         afterResolved(a)
       }
     } catch (error) {
-      notifyApprovalError('rechazar', error)
+      notifyApprovalError('rechazar', error, a)
     } finally {
       setProcessing(null)
     }
@@ -185,10 +160,25 @@ export function ApprovalPanel() { // eslint-disable-line complexity -- deuda con
         afterResolved(a)
       }
     } catch (error) {
-      notifyApprovalError('modificar', error)
+      notifyApprovalError('modificar', error, a)
     } finally {
       setProcessing(null)
     }
+  }
+
+  // 2026-11-29: Cancelar / X / fondo / Esc cierran SIEMPRE aquí, aunque la red falle o la solicitud
+  // ya no exista: el rechazo se avisa al servidor después, sin bloquear el panel. Si ese aviso falla
+  // por la red, se dice — el agente seguirá cuando la solicitud expire.
+  const cerrarYRechazar = (a: ApprovalStatus, reason: string) => {
+    const enVuelo = processing === a.approval_id
+    cerrarAprobacionLocal(a.approval_id)
+    if (enVuelo || !sessionId) return
+    approvalApi.submit(a.approval_id, { action: 'reject', session_id: sessionId, reason })
+      .catch((error: unknown) => {
+        if (avisoSolicitudCerrada(error)) return  // ya no estaba: nada que avisar
+        logger.error('[ApprovalPanel] cancelar: el rechazo no llegó al servidor', error)
+        avisarEnChat('Cerré la solicitud, pero no pude avisar al servidor: el agente seguirá sin esa consulta cuando expire.')
+      })
   }
 
   // Keyboard shortcuts: Esc cancel, Shift+Enter approve
@@ -202,7 +192,7 @@ export function ApprovalPanel() { // eslint-disable-line complexity -- deuda con
         if (editing) {
           setEditing(false)
         } else {
-          void handleReject(approval, 'Cerrado por el usuario (Esc)')
+          cerrarYRechazar(approval, 'Cerrado por el usuario (Esc)')
         }
       } else if (e.key === 'Enter' && e.shiftKey && !editing) {
         e.preventDefault()
@@ -212,7 +202,7 @@ export function ApprovalPanel() { // eslint-disable-line complexity -- deuda con
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [approval, editing, sessionId])
+  }, [approval, editing, sessionId, processing])
 
   if (!approval) return null
 
@@ -223,9 +213,8 @@ export function ApprovalPanel() { // eslint-disable-line complexity -- deuda con
   // setShowApprovalPanel(false): el backend quedaba suspendido hasta el timeout
   // (~300s) y la cola de aprobaciones se acumulaba "fantasma".
   const handleClose = () => {
-    if (isProcessing) return
-    if (editing) { setEditing(false); return }
-    void handleReject(approval, 'Cerrado por el usuario')
+    if (editing && !isProcessing) { setEditing(false); return }
+    cerrarYRechazar(approval, 'Cerrado por el usuario')
   }
   const hasWarnings = (approval.warnings?.length ?? 0) > 0
   const isHighRisk = approval.risk_level === 'high' || approval.impact_estimate?.risk === 'high'
@@ -261,7 +250,7 @@ export function ApprovalPanel() { // eslint-disable-line complexity -- deuda con
           <button
             className="icon-btn close"
             onClick={handleClose}
-            disabled={isProcessing}
+            aria-label="Cerrar"
           >
             <X className="w-4 h-4" />
           </button>
@@ -394,7 +383,6 @@ export function ApprovalPanel() { // eslint-disable-line complexity -- deuda con
               <button
                 className="gc-btn"
                 onClick={handleClose}
-                disabled={isProcessing}
               >
                 Cancelar
               </button>

@@ -30,7 +30,6 @@ from __future__ import annotations
 import builtins
 import json
 import os
-import re
 import sys
 import tempfile
 import traceback
@@ -131,24 +130,24 @@ def _apply_limits(cpu_seconds: int, memory_mb: int, output_bytes: int) -> None:
     _try(resource.RLIMIT_CORE, 0)
 
 
-# S2.4: rutas que emite DatasetStore.export_geoparquet (`ws_<hex>/ds_<hex>.parquet`).
-# Nada más se lee: ni rutas absolutas ni `..`.
-_DATASET_PATH_RE = re.compile(r"^ws_[0-9a-f]{16}/ds_[0-9a-f]{16}\.parquet$")
-
-
-def _cargar_datasets(root: str, spec: dict) -> dict:
+def _cargar_datasets(spec: dict) -> dict:
     """Carga los datasets pedidos como GeoDataFrames (código de confianza).
 
-    El código del LLM recibe solo el dict ya cargado: ni rutas ni un cargador
-    que pudiera apuntar a los archivos de otras sesiones del mismo volumen.
+    Llegan como bytes (GeoParquet en base64) dentro del payload: el sandbox no monta
+    el volumen del workspace, así que el código del LLM no tiene archivos de otras
+    sesiones que leer (auditoría 2026-12-06: con el volumen montado, `os` alcanzado
+    por un atributo y `numpy.fromfile` los leían pese a la lista de prohibidos).
     """
+    import base64
+    from io import BytesIO
+
     import geopandas as gpd
 
     cargados: dict = {}
-    for nombre, relativa in spec.items():
-        if not isinstance(relativa, str) or not _DATASET_PATH_RE.match(relativa):
-            raise ValueError(f"ruta de dataset no válida para {nombre!r}")
-        cargados[str(nombre)] = gpd.read_parquet(os.path.join(root, relativa))
+    for nombre, contenido in spec.items():
+        if not isinstance(contenido, str):
+            raise ValueError(f"dataset no válido para {nombre!r}")
+        cargados[str(nombre)] = gpd.read_parquet(BytesIO(base64.b64decode(contenido, validate=True)))
     return cargados
 
 
@@ -168,7 +167,7 @@ def _run(payload: dict) -> dict:
     reservados = set(input_data)
     if payload.get("datasets"):
         try:
-            namespace["datasets"] = _cargar_datasets(payload.get("datasets_root") or "", payload["datasets"])
+            namespace["datasets"] = _cargar_datasets(payload["datasets"])
         except Exception as exc:  # noqa: BLE001 — se reporta como fallo del turno, no del runner
             return {"success": False, "error": f"no se pudieron cargar los datasets: {type(exc).__name__}: {exc}"}
         reservados.add("datasets")

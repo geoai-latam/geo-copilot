@@ -78,6 +78,7 @@ flowchart TD
 | **Rutas / rutas-mcp** | `tests/test_rutas_mcp.py` (motor simulado); `tests/test_rutas_mcp_vivo.py` (Valhalla real contra OSRM y consistencia de isócronas) | `pytest` (default); `pytest -m integration tests/test_rutas_mcp_vivo.py` | nada extra; el vivo necesita Internet |
 | **Censo DANE / dane-mcp** | `tests/test_dane_mcp.py` (fuentes simuladas); `tests/test_dane_mcp_vivo.py` (DANE real: Bogotá 7 181 469, suma espacial del propio DANE) | `pytest` (default); `pytest -m integration tests/test_dane_mcp_vivo.py` | nada extra; el vivo necesita Internet |
 | **Capas globales imagery** | `tests/test_imagery_globales.py` (rásteres sintéticos); `tests/test_imagery_globales_vivo.py` (WorldCover, WorldPop y Sentinel-1 reales) | `pytest` (default); `pytest -m integration tests/test_imagery_globales_vivo.py` | rasterio; el vivo necesita Internet |
+| **Amenazas y clima / amenazas-mcp** | `tests/test_amenazas_mcp.py` (fuentes simuladas); `tests/test_amenazas_mcp_vivo.py` (USGS, FIRMS, GloFAS, ERA5 y POWER reales) | `pytest` (default); `pytest -m integration tests/test_amenazas_mcp_vivo.py` | nada extra; el vivo necesita Internet |
 | **HITL full flow** | `tests/test_hitl_full_flow.py` | `pytest` (default) | nada extra |
 | **WS handshake** | `tests/test_websocket_handshake_sec4.py` | `pytest` (default) | nada extra |
 | **Integration PostGIS** | tests con `@pytest.mark.integration` | `pytest -m integration` | `docker-compose.test.yml` arriba |
@@ -546,7 +547,7 @@ pasan por el bucle sin tocar nada. La palanca de retroceso es `REACT_POLICY=off`
 | A2 | Algo imposible: «dame el clima de mañana» | Llama a `answer` **honestamente** («no tengo esa capacidad»). No inventa | «tráfico en tiempo real»; «la ruta más corta en carro» |
 | A3 | Varias cosas de un tirón: «cuenta los lotes, sácales el centroide y ponlos azules» | Encadena tres tools en orden lógico y responde | reordenar el pedido; pedir algo de 4-5 pasos |
 | A4 | Reflexión (`REACT_MAX_REFLECTIONS=1`): «muéstrame escuelas y hospitales» cuando la BD solo tiene uno de los dos | Si la primera respuesta no cubre ambos, **sigue trabajando** en vez de cerrar en evasiva; si de verdad no se puede, lo dice | ponerlo en `0` y comparar |
-| A5 | Circuit-breaker: un pedido confuso que el modelo no resuelva | Corta a las `REACT_MAX_TOOL_CALLS` (default **8**) y responde honesto («alcancé el límite…»). **No** se cuelga | bajar `REACT_MAX_TOOL_CALLS` para verlo antes |
+| A5 | Circuit-breaker: un pedido confuso que el modelo no resuelva | Corta a las `REACT_MAX_TOOL_CALLS` (default **20**) y el modelo responde, sin más herramientas, con lo que ya consultó (o, si falla, «alcancé el límite…»). **No** se cuelga | bajar `REACT_MAX_TOOL_CALLS` para verlo antes |
 | A6 | Métricas por sesión: varias consultas seguidas en la misma sesión | Desde el segundo turno el prompt lleva un `HISTÓRICO DE SESIÓN:`, y una tool que falla repetido se marca como poco fiable | con `AGENT_STATE_DIR` puesto, reiniciar el backend y ver si persiste |
 
 ### B. SQL y PostGIS — donde más caro sale mentir

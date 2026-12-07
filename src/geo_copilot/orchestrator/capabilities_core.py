@@ -206,6 +206,33 @@ def _muchas_tools_mcp(graph: Any) -> bool:
     return hay_demasiadas(graph, get_settings().mcp_tools_umbral)
 
 
+#: más decimales que esto solo salen de una división que no termina; entonces se muestra con _DECIMALES_LEGIBLES
+_DECIMALES_EXACTOS = 12
+_DECIMALES_LEGIBLES = 4
+
+
+async def _calcular(graph: Any, working: dict, args: dict) -> ToolOutcome:
+    import json
+
+    from geo_copilot.core.calculadora import ErrorDeCalculo, calcular, en_formato_colombiano
+
+    expresion = str(args.get("expresion") or "")
+    try:
+        valor = calcular(expresion)
+    except ErrorDeCalculo as exc:
+        return ToolOutcome(f"No se pudo calcular «{expresion[:200]}»: {exc}", success=False)
+    exacto = format(valor.normalize(), "f")
+    hechos = {"expresion": expresion, "resultado": exacto}
+    if len(exacto.partition(".")[2]) > _DECIMALES_EXACTOS:
+        # una división que no termina llena la precisión de Decimal (46,946065688000009936…): el texto para
+        # el usuario va redondeado y se dice; el valor completo sigue en `resultado`
+        hechos["resultado_en_formato_colombiano"] = en_formato_colombiano(round(valor, _DECIMALES_LEGIBLES))
+        hechos["redondeo"] = f"la división no es exacta: redondeado a {_DECIMALES_LEGIBLES} decimales"
+    else:
+        hechos["resultado_en_formato_colombiano"] = en_formato_colombiano(valor)
+    return ToolOutcome(json.dumps(hechos, ensure_ascii=False), success=True)
+
+
 async def _find_tools(graph: Any, working: dict, args: dict) -> ToolOutcome:
     from geo_copilot.platform.mcp.busqueda import ejecutar_find_tools
 
@@ -217,21 +244,42 @@ CORE: tuple[Capability, ...] = (
         id="core.find_tools", tool_name="find_tools",
         description=(
             "Activa para este turno herramientas de los SERVICIOS CONECTADOS: por su nombre exacto "
-            "(`names`, del CATÁLOGO del prompt) o buscando por lo que quieres hacer (`query`). Úsala "
-            "antes de usar un servicio conectado: sus herramientas no se pueden llamar hasta activarlas."
+            "(`names`, del CATÁLOGO del prompt) o buscando por lo que quieres hacer (`query`). Las que ya "
+            "están entre tus herramientas se llaman directamente; las del catálogo, solo después de activarlas."
         ),
         parameters=_params({
             "names": {"type": "array", "items": {"type": "string"},
                       "description": "Nombres exactos a activar (p. ej. «srv__ruta»), del catálogo."},
             "query": {"type": "string", "description": "Qué quieres hacer, en palabras del dominio "
                       "(p. ej. «índice de vegetación por polígono», «ruta más corta entre dos puntos»)."},
-            "limit": {"type": "integer", "minimum": 1, "maximum": 10,
-                      "description": "Cuántas candidatas activar por `query` (por defecto 6)."},
+            "limit": {"type": "integer", "minimum": 1,
+                      "description": "Cuántas candidatas distintas activar por `query` (sin él, el valor por "
+                                     "defecto del núcleo; el resultado dice si se recortó a su máximo)."},
         }, []),
         executor=_find_tools,
         blurb="activar herramientas de los servicios conectados (por nombre del catálogo o buscando).",
         available=_muchas_tools_mcp,
         step=("agent_loop", "Buscando herramientas de los servicios conectados"),
+    ),
+    Capability(
+        # Plan de fiabilidad F6: el modelo sumaba de cabeza y a veces mal (3.403,828 por 3.383,039).
+        id="core.calcular", tool_name="calcular",
+        description=(
+            "Hace una cuenta exacta (+ − × ÷, paréntesis, round, sum, min, max) con números que ya "
+            "tienes, p. ej. los que devolvió una herramienta. Úsala para sumar, restar, sacar "
+            "porcentajes o promedios en vez de hacer la cuenta de memoria. No trae datos."
+        ),
+        parameters=_params({
+            "expresion": {"type": "string", "description": "La cuenta, con punto decimal y sin "
+                          "separador de miles: «984.143 + 562.444 + 1413.931», «round(31 / 74 * 100, 1)»."},
+        }, ["expresion"]),
+        executor=_calcular,
+        blurb="hacer una cuenta exacta con números que ya tienes (sumas, totales, porcentajes, promedios).",
+        # Riesgo `read`, no `compute`: es aritmética sobre cifras que ya están en la conversación, sin
+        # datos, costo ni efectos. Con `compute` (el de buffer o el sandbox) a un visor se le denegaba
+        # —«están denegadas todas las herramientas de ese riesgo»— y el modelo sumaba de memoria.
+        risk="read",
+        step=("agent_loop", "Haciendo la cuenta"),
     ),
     Capability(
         id="core.query_database", tool_name="query_database",
@@ -393,8 +441,11 @@ def ensure_core() -> None:
     # FH.1: operar el mapa compartido (zoom, visibilidad, opacidad, orden…).
     from geo_copilot.orchestrator.capabilities_mapa import MAPA
 
+    # Salidas: preparar la descarga de una capa (formato y sistema de referencia).
+    from geo_copilot.orchestrator.capabilities_salidas import SALIDAS
+
     reg = registry()
-    for cap in (*CORE, *ESPACIALES, *MAPA):
+    for cap in (*CORE, *ESPACIALES, *MAPA, *SALIDAS):
         if reg.get(cap.tool_name) is None:
             reg.register(cap)
 
