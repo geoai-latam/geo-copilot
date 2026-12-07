@@ -254,11 +254,14 @@
 - id: v-lug-area-chia
   category: lugares
   query: "¿qué área en km² tiene el municipio de Chía, Cundinamarca?"
-  medida: "Nominatim «Chía, Cundinamarca» (municipio, administrative): 80,03 km²"
+  # Dos verdades válidas (2026-12-06): el límite de OSM vía lugares (80,03 km²) y el oficial del
+  # DANE (MGN 2025) vía Terrnova (80,40 km²). Desde #95 `lugares_limite` dice que el oficial es el
+  # MGN; usarlo es lo correcto, no un fallo.
+  medida: "Nominatim «Chía, Cundinamarca»: 80,03 km² · DANE MGN 2025 (Terrnova dane_mgn_municipio): 80,40 km²"
   expected:
     success: true
     answer_numbers: [{rango: [79.0, 81.0]}]
-    tool_regex: "lugares"
+    tool_regex: "lugares|dane_mgn"
 
 - id: v-lug-area-teusaquillo
   category: lugares
