@@ -109,6 +109,17 @@ def test_todas_las_tools_con_scope():
     assert {t.name for t in srv.mcp._tool_manager.list_tools()} == set(srv.SCOPES)
 
 
+def test_municipios_le_dice_al_llm_que_es_lo_censado_en_2018_y_no_la_poblacion_de_hoy():
+    """Auditoría en navegador 2026-11-03: «Es lo que responde “¿cuánta gente vive en X?”» llevaba al agente
+    a dar lo censado en 2018 como la población actual (o a mezclarla con la proyección de otro servicio).
+    Lo que ve el LLM es el hecho —qué cifra es y de qué año—, no a qué pregunta responde."""
+    (tool,) = [t for t in srv.mcp._tool_manager.list_tools() if t.name == "dane_municipios"]
+    desc = " ".join(tool.description.split())
+    assert "CENSADAS en 2018" in desc and "no la población de hoy" in desc
+    assert "proyección" in desc  # dónde está la cifra de un año posterior (sin nombrar otro servicio)
+    assert "gente vive" not in desc  # ya no se presenta como la respuesta a la población actual
+
+
 def test_municipios_dice_cuantos_vio_de_cuantos(monkeypatch):
     """Terranova F1.3: se muestran 25; si hay más, la completitud lo dice."""
     monkeypatch.setattr(censo, "municipios", lambda *a, **k: [{"codigo": f"{i:05d}"} for i in range(30)])

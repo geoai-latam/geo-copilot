@@ -107,6 +107,32 @@ def _capa_vectorial(result: dict, layer_ref: dict | None, tiles: dict | None,
     )
 
 
+def capas_previas_unicas(previas: Any, layer_ref: dict | None) -> list[dict]:
+    """Las capas vectoriales anteriores del turno (`capas_previas`), en orden y una vez cada una.
+
+    Un dataset que vuelve a ser el resultado más tarde se entrega en su ÚLTIMO lugar; el de
+    `layer_ref` (la activa) no se repite aquí: va después, como hasta ahora.
+    """
+    validas = [p for p in previas or [] if isinstance(p, dict) and (p.get("layer_ref") or {}).get("id")]
+    activa = (layer_ref or {}).get("id")
+    vistas: set[str] = {activa} if activa else set()
+    unicas: list[dict] = []
+    for p in reversed(validas):
+        ds = str(p["layer_ref"]["id"])
+        if ds not in vistas:
+            vistas.add(ds)
+            unicas.append(p)
+    return unicas[::-1]
+
+
+def _capa_previa(result: dict, previa: dict) -> LayerArtifact | None:
+    """Una capa anterior del turno, ya resuelta para dibujarse (`inline` o `tiles`, ver turno_salida)."""
+    tiles = previa.get("tiles")
+    sub = {**result, "geojson": previa.get("inline"), "symbology": previa.get("symbology")}
+    return _capa_vectorial(sub, previa["layer_ref"], tiles,
+                           _capa_con_dataset(result, str(previa["layer_ref"]["id"])))
+
+
 def _instante(valor: object) -> str:
     """Una fecha de escena («2026-03-14») como instante con zona (UTC): el contrato lo exige."""
     texto = str(valor)
@@ -216,6 +242,8 @@ def construir_artefactos(result: dict, *, layer_ref: dict | None, tiles: dict | 
     # se actualiza en su sitio, no se añade otra encima (V5 en Chrome).
     misma = _capa_con_dataset(result, (layer_ref or {}).get("id"))
     pasos = [
+        # las capas vectoriales que el turno añadió antes de la activa, en orden (la activa, la última)
+        *[(lambda p=p: _capa_previa(result, p)) for p in result.get("capas_previas_dibujables") or []],
         lambda: _capa_vectorial(result, layer_ref, tiles, misma or (target_layer_id if restyle else None)),
         # FH.10: los rasters anteriores del turno (el NDVI de marzo antes que el de junio), en orden
         *[(lambda img=img: _capa_raster(img)) for img in (result.get("imagery_previas") or []) if isinstance(img, dict)],

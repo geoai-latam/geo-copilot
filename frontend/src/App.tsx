@@ -27,6 +27,7 @@ import { DibujoBar } from '@/components/DibujoBar'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { FeaturePopup } from '@/components/FeaturePopup'
 import { ApprovalPanel } from '@/components/ApprovalPanel'
+import { cerrarAprobacionDelServidor } from '@/lib/aprobacionCerrada'
 import { TopBar } from '@/components/TopBar'
 import { LeftPanel } from '@/components/LeftPanel'
 import { LeftDrawer } from '@/components/LeftDrawer'
@@ -163,6 +164,9 @@ function App() {
           // deja de ser del servidor y pasa a ser del usuario. El chip lo dice.
           setChatStatus('waiting_approval')
         }
+
+        // la solicitud ya no espera respuesta (expiró, se respondió por otra vía, «Detener»)
+        else if (message.type === 'approval_closed') cerrarAprobacionDelServidor(message.data)
 
         else if (message.type === 'retry_started') {
           const data = message.data as {
