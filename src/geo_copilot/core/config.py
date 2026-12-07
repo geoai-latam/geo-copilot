@@ -432,6 +432,14 @@ class Settings(ConfigAutonomia, ConfigPresentacion, BaseSettings):
         le=1000,
         description="Máximo de requests por minuto para rate limiting"
     )
+    rate_limit_por_defecto: int = Field(
+        default=300,
+        ge=1,
+        description=(
+            "Peticiones por minuto, por ruta y por quien las hace, en las rutas que no fijan su "
+            "propio límite (sesión, metadatos, identidad…). Auditoría 2026-12-06: no tenían ninguno"
+        ),
+    )
 
     # Debug
     debug_console_output: bool = Field(
