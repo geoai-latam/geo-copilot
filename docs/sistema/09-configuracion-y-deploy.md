@@ -152,7 +152,7 @@ SQL_RESULT_LIMIT=1000                   # cap duro de filas por query SQL
 # === Workspace espacial (F2) ===
 WORKSPACE_INLINE_MAX_FEATURES=5000      # por encima, la capa va por teselas MVT
 WORKSPACE_EXPORT_DIR=/data/workspace    # app exporta aquí los GeoParquet (volumen ws_exports)
-SANDBOX_DOCKER_DATASETS_ROOT=/data/workspace  # el mismo volumen, visto desde el sandbox (ro)
+SANDBOX_MAX_DATASETS_MB=64              # los datasets van en el payload; el sandbox no monta el volumen
 WEBSOCKET_MAX_MESSAGE_SIZE=1048576      # 1 MB
 WEBSOCKET_RECEIVE_TIMEOUT=60
 ```

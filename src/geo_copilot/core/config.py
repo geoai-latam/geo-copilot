@@ -241,8 +241,8 @@ class Settings(ConfigAutonomia, ConfigPresentacion, BaseSettings):
         description="Ruta del runner DENTRO del contenedor sandbox (montado read-only)",
     )
     # S2.4: los datasets del workspace llegan al sandbox como GeoParquet. `app`
-    # los escribe en `workspace_export_dir`; el sandbox docker ve ese mismo
-    # volumen, de solo lectura, en `sandbox_docker_datasets_root`.
+    # los escribe en `workspace_export_dir` y los manda en el payload (el sandbox
+    # no monta ese volumen: no ve los datasets de otras sesiones).
     # F3: servidores MCP enchufables (plan §3.2). Un archivo ausente = sin servidores.
     mcp_servers_path: str = Field(
         default="config/mcp_servers.yaml",
@@ -288,9 +288,9 @@ class Settings(ConfigAutonomia, ConfigPresentacion, BaseSettings):
         default_factory=lambda: os.path.join(tempfile.gettempdir(), "geo_copilot_ws"),
         description="Directorio donde app exporta los datasets del workspace (GeoParquet)",
     )
-    sandbox_docker_datasets_root: str = Field(
-        default="/data/workspace",
-        description="Ruta del volumen de datasets DENTRO del contenedor sandbox (read-only)",
+    sandbox_max_datasets_mb: int = Field(
+        default=64, ge=1,
+        description="Peso máximo (GeoParquet) de los datasets que una corrida lleva al sandbox",
     )
     sandbox_docker_bin: str = Field(
         default="docker",
@@ -431,6 +431,14 @@ class Settings(ConfigAutonomia, ConfigPresentacion, BaseSettings):
         ge=1,
         le=1000,
         description="Máximo de requests por minuto para rate limiting"
+    )
+    rate_limit_por_defecto: int = Field(
+        default=300,
+        ge=1,
+        description=(
+            "Peticiones por minuto, por ruta y por quien las hace, en las rutas que no fijan su "
+            "propio límite (sesión, metadatos, identidad…). Auditoría 2026-12-06: no tenían ninguno"
+        ),
     )
 
     # Debug

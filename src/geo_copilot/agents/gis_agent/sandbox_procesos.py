@@ -7,8 +7,11 @@ Salió de `PythonSandbox` (F4 del plan de calidad: sandbox.py tenía 593 líneas
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import os
+import re
+import secrets
 import sys
 import tempfile
 from collections.abc import Awaitable, Callable
@@ -22,6 +25,37 @@ logger = get_logger("geo_copilot.agents.gis_agent.sandbox")
 
 
 _RUNNER_PATH = Path(__file__).with_name("sandbox_runner.py")
+
+# S2.4: rutas que emite DatasetStore.export_geoparquet (`ws_<hex>/ds_<hex>.parquet`).
+# Nada más se lee: ni rutas absolutas ni `..`.
+_DATASET_PATH_RE = re.compile(r"^ws_[0-9a-f]{16}/ds_[0-9a-f]{16}\.parquet$")
+
+
+class DatasetsNoEnviables(ValueError):
+    """Los datasets pedidos no pueden ir al sandbox (ruta no válida o demasiado peso)."""
+
+
+def datasets_en_bytes(datasets: dict[str, str]) -> dict[str, str]:
+    """Los GeoParquet que `app` exportó para ESTA sesión, en base64, para el payload.
+
+    El sandbox ya no monta el volumen del workspace (auditoría 2026-12-06: el código del
+    LLM podía listar y leer los datasets de otras sesiones). Con un tope: pasarlo no se
+    trunca, se dice para que el agente filtre antes.
+    """
+    tope_mb = settings.sandbox_max_datasets_mb
+    total, salida = 0, {}
+    for nombre, relativa in datasets.items():
+        if not isinstance(relativa, str) or not _DATASET_PATH_RE.match(relativa):
+            raise DatasetsNoEnviables(f"ruta de dataset no válida para {nombre!r}")
+        contenido = Path(settings.workspace_export_dir, relativa).read_bytes()
+        total += len(contenido)
+        if total > tope_mb * 1024 * 1024:
+            raise DatasetsNoEnviables(
+                f"los datasets pedidos pesan más de {tope_mb} MB (al llegar a {nombre!r}): "
+                "filtra las filas o las columnas antes de analizarlos en Python"
+            )
+        salida[str(nombre)] = base64.b64encode(contenido).decode("ascii")
+    return salida
 
 
 # Thread caps críticos para numpy/scipy/geopandas DENTRO del sandbox: sin
@@ -66,14 +100,7 @@ class SandboxProcesosMixin:
             "output_bytes": self.max_output_size,
         }
         if datasets:
-            # La raíz la ve el runner: en docker es el volumen montado read-only
-            # en el sandbox; en subprocess, el directorio donde app exporta.
-            payload["datasets"] = datasets
-            payload["datasets_root"] = (
-                settings.sandbox_docker_datasets_root
-                if settings.sandbox_backend == "docker"
-                else settings.workspace_export_dir
-            )
+            payload["datasets"] = datasets_en_bytes(datasets)
         return json.dumps(payload, default=str).encode("utf-8")
 
     async def _communicate(
@@ -150,7 +177,10 @@ class SandboxProcesosMixin:
         self, code: str, input_data: dict[str, Any], datasets: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         """Backend por defecto: child Python local dentro del contenedor app."""
-        payload_json = self._build_payload(code, input_data, datasets)
+        try:
+            payload_json = self._build_payload(code, input_data, datasets)
+        except DatasetsNoEnviables as exc:
+            return {"success": False, "error": str(exc)}
 
         # Minimal env: keep PATH (so the interpreter can resolve its own
         # binary) and any PYTHONPATH that the venv depends on, drop the rest.
@@ -180,7 +210,13 @@ class SandboxProcesosMixin:
         contención real contra RCE/egreso: aunque el código de LLM cargue una
         librería nativa, no tiene red ni capacidades ni FS de escritura.
         """
-        payload_json = self._build_payload(code, input_data, datasets)
+        try:
+            payload_json = self._build_payload(code, input_data, datasets)
+        except DatasetsNoEnviables as exc:
+            return {"success": False, "error": str(exc)}
+        # Marca de ESTA corrida en su argv: al vencer, se mata solo ella (antes `pkill -f
+        # sandbox_runner.py` mataba también las corridas de los demás usuarios).
+        corrida = secrets.token_hex(8)
 
         # `docker exec -i`: stdin abierto para el payload, sin -t (sin TTY, así
         # stdout queda limpio). Los thread caps se inyectan con -e dentro del
@@ -193,6 +229,7 @@ class SandboxProcesosMixin:
             "python",
             "-I",
             settings.sandbox_docker_runner_path,
+            corrida,
         ]
 
         async def _kill_in_container() -> None:
@@ -201,7 +238,7 @@ class SandboxProcesosMixin:
             kill_argv = [
                 settings.sandbox_docker_bin, "exec",
                 settings.sandbox_docker_container,
-                "pkill", "-f", "sandbox_runner.py",
+                "pkill", "-f", f"sandbox_runner.py {corrida}",
             ]
             proc = await asyncio.create_subprocess_exec(
                 *kill_argv,

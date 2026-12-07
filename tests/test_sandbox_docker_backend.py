@@ -69,7 +69,8 @@ async def test_docker_backend_construye_docker_exec_y_parsea():
     assert argv[1] == "exec"
     assert argv[2] == "-i"
     assert "geo_copilot_sandbox" in argv
-    assert argv[-3:] == ["python", "-I", "/opt/sandbox/sandbox_runner.py"]
+    assert argv[-4:-1] == ["python", "-I", "/opt/sandbox/sandbox_runner.py"]
+    assert len(argv[-1]) == 16 and int(argv[-1], 16) >= 0  # la marca de esta corrida
     # Los thread caps van como flags -e antes del nombre del contenedor.
     assert "-e" in argv
     assert "OPENBLAS_NUM_THREADS=1" in argv
@@ -146,3 +147,24 @@ async def test_docker_backend_sin_json_reporta_no_result():
         result = await sb.execute("x = 1", require_approval=False)
     assert result["success"] is False
     assert "no result" in result["error"].lower()
+
+
+@pytest.mark.asyncio
+async def test_al_vencer_se_mata_solo_esta_corrida():
+    """Auditoría 2026-12-06: `pkill -f sandbox_runner.py` mataba también las corridas de los
+    demás usuarios en el contenedor compartido. El kill apunta a la marca de esta corrida."""
+    sb = PythonSandbox()
+    capturado: dict = {}
+
+    async def comunicar(argv, payload_json, *, env, on_timeout=None):
+        capturado["argv"], capturado["on_timeout"] = argv, on_timeout
+        return {"success": True}
+
+    fake, calls = _fake_exec({})
+    with patch.object(sandbox_mod.settings, "sandbox_backend", "docker"),          patch.object(sb, "_communicate", comunicar):
+        await sb._run_in_docker("x = 1", {})
+        with patch.object(sandbox_mod.asyncio, "create_subprocess_exec", fake):
+            await capturado["on_timeout"]()
+
+    corrida = capturado["argv"][-1]
+    assert calls["argv"][-3:] == ["pkill", "-f", f"sandbox_runner.py {corrida}"]

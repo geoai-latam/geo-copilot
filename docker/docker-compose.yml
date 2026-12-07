@@ -328,6 +328,9 @@ services:
         limits:
           cpus: '1'
           memory: 2G
+          # Tope de procesos/hilos de TODO el contenedor (fork-bomb): RLIMIT_NPROC
+          # del runner es por corrida; esto acota la suma de corridas a la vez.
+          pids: 256
         reservations:
           cpus: '0.5'
           memory: 512M
@@ -346,10 +349,9 @@ services:
       # /opt/sandbox/sandbox_runner.py` lo ejecuta dentro de este contenedor.
       # Montarlo (en vez de hornearlo) mantiene el runner en sync con el host.
       - ../src/geo_copilot/agents/gis_agent/sandbox_runner.py:/opt/sandbox/sandbox_runner.py:ro
-      # S2.4: datasets del workspace exportados por app, SOLO LECTURA. El runner
-      # carga únicamente las rutas que app le pasa (ws_<hex>/ds_<hex>.parquet);
-      # el código del LLM no puede leer archivos (open/read_* prohibidos).
-      - ws_exports:/data/workspace:ro
+      # S2.4: los datasets del workspace NO se montan: app manda en el payload solo
+      # los de la sesión (auditoría 2026-12-06: con el volumen montado, el código
+      # del LLM podía leer los datasets de otras sesiones).
 
   # ---------------------------------------------------------------------------
   # docker-socket-proxy (SBX-01 / RUN-01): mediador de mínimos privilegios entre

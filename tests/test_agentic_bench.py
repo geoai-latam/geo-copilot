@@ -330,3 +330,17 @@ def test_bench_subset_host(tmp_path):
     assert summary["n_tasks"] >= 2
     # Sanity, no exigencia: el subset conversacional debe estar mayormente sano.
     assert summary["score"] >= 0.5, summary
+
+
+def test_el_runner_guarda_cada_veredicto_en_cuanto_sale(tmp_path):
+    """Auditoría 2026-12-06: un banco cortado por el timeout del proceso no dejaba nada; ahora cada
+    veredicto va a `<corrida>.parcial.jsonl` en cuanto sale (el resumen final lo sustituye)."""
+    import runner
+    from evaluator import TaskVerdict
+
+    parcial = tmp_path / "corrida.parcial.jsonl"
+    runner.anotar_parcial(parcial, TaskVerdict(task_id="a", ok=True, answer="Hay 924 lotes."))
+    runner.anotar_parcial(parcial, TaskVerdict(task_id="b", ok=False, reasons=["timeout"]))
+    filas = [json.loads(linea) for linea in parcial.read_text(encoding="utf-8").splitlines()]
+    assert [(f["id"], f["ok"]) for f in filas] == [("a", True), ("b", False)]
+    assert filas[0]["answer"] == "Hay 924 lotes."
