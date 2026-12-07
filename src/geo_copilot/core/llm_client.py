@@ -137,6 +137,12 @@ def plazo_turno(segundos: float | None) -> Iterator[None]:
         _plazo_turno.reset(ficha)
 
 
+def segundos_del_turno() -> float | None:
+    """Lo que le queda al turno en curso antes de su `wait_for` (puede ser negativo); None sin plazo."""
+    plazo = _plazo_turno.get()
+    return None if plazo is None else plazo - _ahora()
+
+
 def _segundos_pedidos(exc: BaseException) -> float | None:
     """El Retry-After del proveedor (en ms o s), si lo mandó."""
     cabeceras = getattr(getattr(exc, "response", None), "headers", None) or {}

@@ -83,7 +83,7 @@ test.describe('F7 · producción (réplicas, estado en Redis)', () => {
 
     await expect.poll(() => capaDeCuatro(page), { timeout: 240_000, intervals: [2_000] }).toBe(true)
     const ultima = page.locator('.msg.msg-assist').last()
-    await expect(ultima).not.toContainText(/Procesando consulta|Consultando/i, { timeout: 60_000 })
+    await expect(ultima.locator('.thinking')).toHaveCount(0, { timeout: 60_000 })
     // nada se queda colgado: se puede seguir preguntando
     await expect(page.getByPlaceholder(/Pregunta en lenguaje natural/i)).toBeEnabled({ timeout: 60_000 })
   })

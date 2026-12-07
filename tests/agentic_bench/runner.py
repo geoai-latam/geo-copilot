@@ -216,6 +216,14 @@ def _bajo_umbral(summary: dict, umbral: float | None) -> str | None:
     return None
 
 
+def anotar_parcial(ruta: Path, verdict: TaskVerdict) -> None:
+    """Cada veredicto, en cuanto sale (una línea JSON): si la corrida se corta (timeout del proceso,
+    contenedor reiniciado) no se pierde lo ya medido. Auditoría 2026-12-06: un banco de ~30 tareas
+    cortado por `timeout 660` no dejó nada, ni las respuestas de las 23 que habían pasado."""
+    with ruta.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(verdict.to_dict(), ensure_ascii=False) + "\n")
+
+
 async def main() -> int:
     parser = argparse.ArgumentParser(description="Benchmark agéntico GEO_COPILOT")
     parser.add_argument("--policy", default="current",
@@ -272,6 +280,12 @@ async def main() -> int:
     print(f"[bench] {len(tasks)} tareas ×{args.repeticiones} · policy={args.policy} · "
           f"modelo={settings.llm_provider}/{settings.llm_model}{' · app+MCP' if args.app else ''}")
 
+    out_dir = Path(args.out) if args.out else (_HERE.parent.parent / "bench_results")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(UTC).strftime("%Y-%m-%dT%H%M%SZ")
+    out_path = out_dir / f"{stamp}_{args.policy}{('_' + args.label) if args.label else ''}.json"
+    parcial = out_path.with_suffix(".parcial.jsonl")
+
     verdicts: list[TaskVerdict] = []
     by_category: dict[str, list[TaskVerdict]] = {}
     by_task: dict[str, list[TaskVerdict]] = {}
@@ -282,6 +296,7 @@ async def main() -> int:
             sesion = f"bench-{uuid.uuid4().hex[:10]}" if args.app else ""
             verdict = await _run_task(graph, task, args.timeout, session_id=sesion)
             verdicts.append(verdict)
+            anotar_parcial(parcial, verdict)
             by_category.setdefault(cat, []).append(verdict)
             by_task.setdefault(tid, []).append(verdict)
             mark = "✓" if verdict.ok else "✗"
@@ -314,11 +329,8 @@ async def main() -> int:
         "tasks": [v.to_dict() for v in verdicts],
     }
 
-    out_dir = Path(args.out) if args.out else (_HERE.parent.parent / "bench_results")
-    out_dir.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now(UTC).strftime("%Y-%m-%dT%H%M%SZ")
-    out_path = out_dir / f"{stamp}_{args.policy}{('_' + args.label) if args.label else ''}.json"
     out_path.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+    parcial.unlink(missing_ok=True)  # el resumen ya lo tiene todo
 
     print(f"\n[bench] SCORE {summary['score']:.2%} "
           f"(strict {summary['score_strict']:.2%}) → {out_path}")

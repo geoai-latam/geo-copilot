@@ -95,7 +95,14 @@ class ConfigAutonomia(BaseSettings):
     react_max_tool_calls: int = Field(
         # 8 → 12 (V5 de los MCP): con el geocodificador, todo pedido «de un lugar» gasta 2 llamadas
         # (buscar + límite) antes de empezar; con un par de reintentos se cortaba a mitad de la cadena.
-        default=12,
+        # 12 → 20 (Terrnova, 2026-11-03): con un catálogo remoto de cientos de herramientas, activar las
+        # que hacen falta (find_tools) también gasta llamadas, y una pregunta compuesta (lugar + varias
+        # fuentes) no cabía en 12. Es un tope de seguridad, no de diseño: el modelo ve el presupuesto en
+        # cada observación y, si se agota, responde con lo consultado. Costo: cada paso reenvía la
+        # conversación (≈ prompt + ~1k tokens por observación previa); con un prompt de ~8k, un turno que
+        # use las 20 lee ≈ 350k tokens de entrada contra ≈ 160k con 12 (2–2,5×), pero solo lo pagan los
+        # turnos que las necesitan; la mayoría cierra en 2–5 pasos. Responder al tope es UNA llamada más.
+        default=20,
         ge=1,
         # 30 impedía incluso configurar más a un modelo capaz de encadenar un análisis largo
         le=200,

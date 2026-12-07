@@ -290,7 +290,7 @@ más definen el comportamiento:
 |-------|-------|---------|--------------|
 | Orquestación | `react_policy` | **`"hybrid"`** | `"off"` = siempre router clásico; `"hybrid"` = las queries compuestas/complejas van a `agent_loop` (ReAct), las simples al router; `"always"` = todo ReAct. |
 | Orquestación | `react_mode` | `False` | Flag legado; `True` equivale a `react_policy="always"` y tiene **precedencia**. |
-| Orquestación | `react_max_tool_calls` | `8` | Circuit-breaker del bucle ReAct (máx. tool-calls por turno). |
+| Orquestación | `react_max_tool_calls` | `20` | Circuit-breaker del bucle ReAct (máx. tool-calls por turno). |
 | Orquestación | `react_max_reflections` | `1` | Reflexiones composicionales antes de aceptar un `answer`. |
 | HITL | `hitl_mode` | `"blocking"` | Mecanismo de aprobación: `"blocking"` (producción) o `"interrupt"` (spike LangGraph, ver §4.3). |
 | HITL | `hitl_enabled` / `hitl_timeout` | `True` | Si las acciones sensibles requieren aprobación, y cuánto se espera. |
@@ -623,7 +623,7 @@ flowchart TD
     B -- "always (o react_mode=True)" --> D
     C --> E["data_agent / gis_agent (NL->SQL) / python_agent / symbology_agent / insights_agent"]
     C -- "connected_service" --> D
-    D --> F["Circuit breaker: react_max_tool_calls (8) + react_max_reflections (1)"]
+    D --> F["Circuit breaker: react_max_tool_calls (20) + react_max_reflections (1)"]
     F --> E
     E --> G{"Accion sensible?"}
     G -- "si" --> H["HITLManager.request_approval (blocking)"]

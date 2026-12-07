@@ -271,15 +271,16 @@ def test_herramientas_en_hilo_no_bloquean_el_bucle():
 
 
 class _RespFalsa:
-    def __init__(self, status: int) -> None:
+    def __init__(self, status: int, texto: str = "cuerpo de error", tipo: str = "text/plain") -> None:
         self.status_code = status
-        self.text = "cuerpo de error"
+        self.text = texto
         self.content = b"{}"
+        self.headers = {"content-type": tipo}
 
 
 class _ClienteFalso:
-    def __init__(self, status: int) -> None:
-        self._status = status
+    def __init__(self, status: int, texto: str = "cuerpo de error", tipo: str = "text/plain") -> None:
+        self._status, self._texto, self._tipo = status, texto, tipo
 
     def __enter__(self):
         return self
@@ -288,7 +289,7 @@ class _ClienteFalso:
         return False
 
     def request(self, metodo, url, **kw):
-        return _RespFalsa(self._status)
+        return _RespFalsa(self._status, self._texto, self._tipo)
 
 
 @pytest.mark.parametrize(
@@ -310,6 +311,26 @@ def test_un_http_de_error_dice_si_es_caida_o_rechazo(monkeypatch, status, codigo
     with pytest.raises(red.ErrorRed) as exc:
         red.get("https://example.test/x", dominios=["example.test"])
     assert exc.value.codigo == codigo
+
+
+@pytest.mark.parametrize(
+    ("texto", "tipo", "esperado"),
+    [
+        ("<html><head><title>500 - Internal server error.</title></head><body>…", "text/html", "HTTP 500"),
+        ("  <!DOCTYPE html>\n<html>…", "application/octet-stream", "HTTP 500"),
+        ('{"error": {"message": "Invalid field: areaa"}}', "application/json",
+         'HTTP 500: {"error": {"message": "Invalid field: areaa"}}'),
+    ],
+)
+def test_el_error_de_la_fuente_llega_legible_sin_html(monkeypatch, texto, tipo, esperado) -> None:
+    """Auditoría 2026-12-06: el 500 del geoportal del DANE (una página HTML) llegaba al agente como
+    200 caracteres de etiquetas. Un HTML se omite; un error en JSON o texto (qué campo falla) se pasa."""
+    from geo_mcp_kit import red
+
+    monkeypatch.setattr(red, "cliente", lambda *a, **k: _ClienteFalso(500, texto, tipo))
+    with pytest.raises(red.ErrorRed) as exc:
+        red.get("https://example.test/x", dominios=["example.test"])
+    assert str(exc.value) == f"el servicio respondió {esperado}"
 
 
 def test_una_caida_de_red_es_fuente_no_disponible(monkeypatch) -> None:

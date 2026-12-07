@@ -27,7 +27,7 @@ def _detalle_raster(lyr: dict) -> str:
         partes.append(f"rampa {ley.get('field') or 'valor'} {ley['min']}–{ley['max']}")
     if lyr.get("url"):
         partes.append(f"teselas {lyr['url']}")
-    return ("; " + "; ".join(partes)) if partes else ""
+    return (("; " + "; ".join(partes)) if partes else "") + _fuente(lyr)
 
 
 def describir_filtro(condiciones: list[dict]) -> str:
@@ -59,6 +59,8 @@ def _aspecto(lyr: dict) -> str:
                 f"{c.get('label')}={c.get('color')}" for c in clases[:6]) + ("…" if len(clases) > 6 else "")
         elif est.get("fill_color"):
             txt += f", color {est['fill_color']}"
+        if isinstance(est.get("fill_opacity"), int | float):
+            txt += ", solo contorno" if est["fill_opacity"] == 0 else f", relleno al {round(est['fill_opacity'] * 100)} %"
         detalles = [f"{n} {est[k]}" for k, n in (("classification_method", "método"), ("color_scheme", "rampa"))
                     if est.get(k)]
         if detalles:
@@ -97,6 +99,18 @@ _OPERACION = {
 
 #: Procedencias que tienen nombre para una persona (el resto se muestra tal cual).
 _PROCEDENCIA = {"user.sketch": "DIBUJADA por el usuario"}
+
+
+def _fuente(lyr: dict) -> str:
+    """La fuente y licencia que declaró quien sirvió la capa (`source_version` de su procedencia).
+
+    Auditoría en navegador 2026-11-03: una capa de OpenStreetMap y otra del DANE se veían iguales
+    («origen mcp.…»), y el agente llamó «límite oficial» a la de OSM. Es texto del servidor (y vuelve
+    en el `map_context` que manda el cliente) que persiste turno a turno: se dice que es lo DECLARADO,
+    no un hecho verificado (revisión 2026-11-29).
+    """
+    fuente = (lyr.get("origin") or {}).get("source_version")
+    return f"; fuente (declarada por el servicio, no verificada): {str(fuente)[:300]}" if fuente else ""
 
 
 #: Capas con detalle completo en el prompt (las demás van en una línea: id, nombre, estado) y campos
@@ -231,6 +245,7 @@ def _lineas_de_capas(layers: list[dict]) -> list[str]:
             pedido = ((lyr.get("origin") or {}).get("arguments") or {}).get("query")
             if isinstance(pedido, str) and pedido.strip():
                 procedencia += f" (resultado de «{pedido.strip()[:140]}»)"
+            procedencia += _fuente(lyr)
             lines.append(
                 f"  - [{lyr.get('id')}] \"{lyr.get('name', '')}\"{ds} — {mark}; "
                 f"{geom}; {fc} features; campos: {fsample or '—'}{fmore}{procedencia}" + _aspecto(lyr)

@@ -6,12 +6,16 @@
     GET    /api/v1/connections/tools
     POST   /api/v1/connections/{server}/tools/{tool}/run
     POST   /api/v1/connections/{server}/tools/{tool}/approve  (admin)
+    GET    /api/v1/connections/{server}/changes             (admin) nuevas y cambiadas, con su diff
+    POST   /api/v1/connections/{server}/approve             (admin) aprueba en bloque lo visto
 
 F6: una conexión dada de alta por una organización solo existe para ella; su credencial se
 guarda cifrada y NUNCA vuelve en una respuesta (solo `tiene_credencial`).
 
-La re-aprobación existe por el pinning (§3.6.2): una tool cuya descripción o
-esquema cambió queda deshabilitada hasta que un administrador la apruebe.
+La re-aprobación existe por el pinning (§3.6.2): una tool cuya descripción, esquema,
+anotaciones o `_meta.geo` cambió queda deshabilitada hasta que un administrador la apruebe.
+PR 9: se revisa el diff (`changes`) y se aprueba en bloque lo VISTO (`approve` con las huellas
+que devolvió `changes`): si el servidor cambió entre ver y aprobar, 409 y nada se aprueba.
 
 `tools` + `run` son el panel de herramientas (E3.2): el formulario se genera
 desde el `input_schema` del servidor y `run` ejecuta la MISMA capacidad que usa
@@ -166,27 +170,77 @@ async def ejecutar(request: Request, server: str, tool: str, body: EjecutarTool)
     return await ejecutar_capacidad(cap, EjecutarAccion(**body.model_dump()))
 
 
+async def _hub_para_aprobar(server: str, objeto: str, principal: Principal) -> Any:
+    """El hub dueño de `server` si este administrador puede aprobar en él; si no, 403 o 404.
+
+    Uno de la PLATAFORMA es de todas las organizaciones: lo decide su administración, no una de ellas.
+    Uno de OTRA organización no existe para él (404, como en el resto del panel)."""
+    from geo_copilot.core.config import get_settings
+    from geo_copilot.platform import auditoria
+    from geo_copilot.platform.mcp.hub import hubs_org
+
+    propio = hubs_org().get(principal.org_id)
+    if propio is not None and server in propio.conexiones:
+        return propio
+    org_plataforma = get_settings().org_plataforma
+    if org_plataforma and principal.org_id != org_plataforma and principal.via != "api_key":
+        await auditoria.registrar("tool.reaprobar", objeto, "denegado", detalle={"motivo": "herramienta de la plataforma"})
+        raise HTTPException(status_code=403, detail="Las herramientas de la plataforma las re-aprueba "
+                                                    "la administración de la plataforma.")
+    from geo_copilot.platform.mcp.hub import _hub as plataforma
+
+    return plataforma if plataforma is not None and server in plataforma.conexiones else None
+
+
 @router.post("/{server}/tools/{tool}/approve", dependencies=[Depends(requiere_rol("admin"))])
 @limiter.limit("20/minute")
 async def aprobar(request: Request, server: str, tool: str,
                   principal: Principal = Depends(require_principal)) -> dict[str, Any]:
     """Re-aprobar una tool cuya descripción o esquema cambió (F6: solo un administrador)."""
-    from geo_copilot.core.config import get_settings
     from geo_copilot.platform import auditoria
-    from geo_copilot.platform.mcp.hub import hubs_org
 
-    hub = _hub()
-    propio = hubs_org().get(principal.org_id)
-    de_la_plataforma = not (propio is not None and server in propio.conexiones)
-    org_plataforma = get_settings().org_plataforma
-    if de_la_plataforma and org_plataforma and principal.org_id != org_plataforma and principal.via != "api_key":
-        # un servidor de la plataforma es de TODAS las organizaciones: no lo decide una de ellas
-        await auditoria.registrar("tool.reaprobar", f"mcp.{server}.{tool}", "denegado",
-                                  detalle={"motivo": "herramienta de la plataforma"})
-        raise HTTPException(status_code=403, detail="Las herramientas de la plataforma las re-aprueba "
-                                                    "la administración de la plataforma.")
+    hub = await _hub_para_aprobar(server, f"mcp.{server}.{tool}", principal)
     if hub is None or not await hub.aprobar(server, tool, por=principal.sub):
         raise HTTPException(status_code=404, detail="tool no encontrada")
     await auditoria.registrar("tool.reaprobar", f"mcp.{server}.{tool}", "ok")
-    await hub.refrescar()
+    await hub.refrescar(solo=server)
     return {"ok": True, "server": server, "tool": tool}
+
+
+@router.get("/{server}/changes", dependencies=[Depends(requiere_rol("admin"))])
+@limiter.limit("30/minute")
+async def cambios(request: Request, server: str, principal: Principal = Depends(require_principal)) -> dict[str, Any]:
+    """Las herramientas de `server` que el pinning apagó (nuevas y cambiadas), con su diff y su huella."""
+    from geo_copilot.platform.mcp.aprobacion import cambios_de
+
+    hub = await _hub_para_aprobar(server, f"mcp.{server}", principal)
+    if hub is None:
+        raise HTTPException(status_code=404, detail="conexión no encontrada")
+    return await cambios_de(hub, server)
+
+
+class AprobarEnBloque(BaseModel):
+    #: tool → la huella que el administrador vio en `changes` (se aprueba eso, no lo que haya ahora)
+    huellas: dict[str, str] = Field(min_length=1, max_length=2000)
+
+
+@router.post("/{server}/approve", dependencies=[Depends(requiere_rol("admin"))])
+@limiter.limit("10/minute")
+async def aprobar_bloque(request: Request, server: str, body: AprobarEnBloque,
+                         principal: Principal = Depends(require_principal)) -> dict[str, Any]:
+    """Aprueba en bloque lo visto; 409 si algo cambió entre ver y aprobar (no se aprueba nada)."""
+    from geo_copilot.platform import auditoria
+    from geo_copilot.platform.mcp.aprobacion import HuellasDistintas, aprobar_en_bloque
+
+    hub = await _hub_para_aprobar(server, f"mcp.{server}", principal)
+    if hub is None:
+        raise HTTPException(status_code=404, detail="conexión no encontrada")
+    try:
+        r = await aprobar_en_bloque(hub, server, body.huellas, por=principal.sub)
+    except HuellasDistintas as exc:
+        raise HTTPException(status_code=409, detail={
+            "mensaje": "Algunas herramientas cambiaron (o ya no existen) desde que las revisaste: vuelve a "
+                       "revisar los cambios antes de aprobar.", "tools": exc.tools[:50]}) from None
+    await auditoria.registrar("tool.reaprobar_bloque", f"mcp.{server}", "ok",
+                              detalle={"aprobadas": len(r["aprobadas"]), "tools": r["aprobadas"][:50]})
+    return r

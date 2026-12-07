@@ -13,6 +13,8 @@ Dos capas:
 from __future__ import annotations
 
 import json
+import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -98,6 +100,106 @@ class TestVerdadesTerranova:
             assert t.get("expected"), f"{t['id']} sin expected"
             unknown = set(t["expected"]) - _KNOWN_EXPECTED_KEYS
             assert not unknown, f"{t['id']}: checks desconocidos {unknown}"
+
+    def test_tool_regex_anclado_al_nombre_entero(self):
+        """Sin ancla, «secop_contratos_entidad» casaba con secop_contratos_entidad_proveedor."""
+        for t in _load_verdades_terranova():
+            patron = (t["expected"] or {}).get("tool_regex")
+            if not patron:
+                continue
+            nombres = _nombres_de_tool_regex(patron)
+            assert nombres, f"{t['id']}: tool_regex sin ancla `__<nombre>$`: {patron!r}"
+            for n in nombres:
+                assert re.search(patron, f"tn_x__{n}"), f"{t['id']}: {patron!r} no casa con {n}"
+                assert not re.search(patron, f"tn_x__{n}_otra"), f"{t['id']}: casa por prefijo"
+                assert not re.search(patron, f"tn_x__otra_{n}"), f"{t['id']}: casa por sufijo"
+
+    def test_contratos_chia_caza_la_suma_con_la_personeria(self):
+        """El NIT 899999172 lo comparten Alcaldía y Personería: 924 es la suma de las dos."""
+        tarea = next(t for t in _load_verdades_terranova() if t["id"] == "tn-dato-contratos-chia")
+        traza = [{"kind": "tool_call", "tool": "tn_contratacion__secop_contratos_entidad"}]
+        bien = "La Alcaldía firmó 897 contratos por $131.443.036.408 en 2023."
+        mal = "Firmó 924 contratos por $132.109.067.511 en 2023."
+        assert evaluate(tarea, _ok_result(message=bien, decision_trace=traza)).ok
+        assert not evaluate(tarea, _ok_result(message=mal, decision_trace=traza)).ok
+        vecina = [{"kind": "tool_call", "tool": "tn_contratacion__secop_contratos_entidad_proveedor"}]
+        assert not evaluate(tarea, _ok_result(message=bien, decision_trace=vecina)).ok
+
+
+def test_verdades_marcan_el_perfil_de_compose_que_necesitan():
+    """v-sql-* necesita el MCP sql (perfil connectors), v-hello-* el hello-geo (examples) y v-sise-* el
+    dato oficial de Terrnova (terrnova: su llave y los servidores tn_* en mcp_servers.local.yaml)."""
+    tareas = yaml.safe_load((_BENCH / "verdades.yaml").read_text(encoding="utf-8"))
+    prefijos = {"v-sql-": "connectors", "v-hello-": "examples", "v-sise-": "terrnova"}
+    for t in tareas:
+        esperado = next((perfil for prefijo, perfil in prefijos.items() if t["id"].startswith(prefijo)), None)
+        assert t.get("perfil") == esperado, t["id"]
+
+
+_ANCLA = re.compile(r"^__(?:([a-z0-9_]+)|\(([a-z0-9_]+(?:\|[a-z0-9_]+)+)\))\$$")
+
+
+def _nombres_de_tool_regex(patron: str) -> list[str]:
+    """Nombres de herramienta de un `tool_regex` anclado (`__a$` o `__(a|b)$`); [] si no lo está."""
+    m = _ANCLA.match(patron)
+    if not m:
+        return []
+    return [m.group(1)] if m.group(1) else m.group(2).split("|")
+
+
+def _terrnova_tools_list(url: str, llave: str) -> set[str]:
+    """tools/list de una familia de Terrnova (MCP streamable HTTP). Listar no gasta créditos."""
+    import httpx
+
+    cab = {"Authorization": f"Bearer {llave}", "Accept": "application/json, text/event-stream"}
+
+    def rpc(cliente: httpx.Client, cuerpo: dict) -> dict | None:
+        r = cliente.post(url, json=cuerpo, headers=cab)
+        r.raise_for_status()
+        if sid := r.headers.get("mcp-session-id"):
+            cab["mcp-session-id"] = sid
+        texto = r.text
+        if "data:" in texto[:200]:
+            texto = [x[5:] for x in texto.splitlines() if x.startswith("data:")][-1]
+        return json.loads(texto) if texto.strip() else None
+
+    nombres: set[str] = set()
+    with httpx.Client(timeout=60) as cliente:
+        rpc(cliente, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+            "protocolVersion": "2025-03-26", "capabilities": {},
+            "clientInfo": {"name": "geo-copilot-banco", "version": "1"}}})
+        rpc(cliente, {"jsonrpc": "2.0", "method": "notifications/initialized"})
+        cursor = None
+        while True:
+            params = {"cursor": cursor} if cursor else {}
+            res = (rpc(cliente, {"jsonrpc": "2.0", "id": 2, "method": "tools/list",
+                                 "params": params}) or {})["result"]
+            nombres |= {t["name"] for t in res["tools"]}
+            cursor = res.get("nextCursor")
+            if not cursor:
+                return nombres
+
+
+@pytest.mark.integration
+@pytest.mark.terranova
+def test_verdades_terranova_nombran_herramientas_que_existen():
+    """Caza renombres de Terrnova (p. ej. igac_predio_en_punto → predio_en_punto) contra el
+    tools/list en vivo de las familias tn_* de config/mcp_servers.yaml. No gasta créditos."""
+    llave = os.environ.get("TERRANOVA_LLAVE")
+    if not llave:
+        pytest.skip("sin TERRANOVA_LLAVE")
+    config = yaml.safe_load((_BENCH.parents[1] / "config" / "mcp_servers.yaml").read_text(
+        encoding="utf-8"))
+    urls = [s["url"] for s in config["servers"] if str(s.get("id", "")).startswith("tn_")]
+    assert urls, "config/mcp_servers.yaml no declara familias tn_*"
+    existentes = set().union(*(_terrnova_tools_list(u, llave) for u in urls))
+    faltan = {
+        t["id"]: [n for n in _nombres_de_tool_regex(t["expected"]["tool_regex"])
+                  if n not in existentes]
+        for t in _load_verdades_terranova() if (t.get("expected") or {}).get("tool_regex")
+    }
+    faltan = {k: v for k, v in faltan.items() if v}
+    assert not faltan, f"herramientas que Terrnova ya no publica: {faltan}"
 
 
 # ---------------------------------------------------------------------------
@@ -228,3 +330,17 @@ def test_bench_subset_host(tmp_path):
     assert summary["n_tasks"] >= 2
     # Sanity, no exigencia: el subset conversacional debe estar mayormente sano.
     assert summary["score"] >= 0.5, summary
+
+
+def test_el_runner_guarda_cada_veredicto_en_cuanto_sale(tmp_path):
+    """Auditoría 2026-12-06: un banco cortado por el timeout del proceso no dejaba nada; ahora cada
+    veredicto va a `<corrida>.parcial.jsonl` en cuanto sale (el resumen final lo sustituye)."""
+    import runner
+    from evaluator import TaskVerdict
+
+    parcial = tmp_path / "corrida.parcial.jsonl"
+    runner.anotar_parcial(parcial, TaskVerdict(task_id="a", ok=True, answer="Hay 924 lotes."))
+    runner.anotar_parcial(parcial, TaskVerdict(task_id="b", ok=False, reasons=["timeout"]))
+    filas = [json.loads(linea) for linea in parcial.read_text(encoding="utf-8").splitlines()]
+    assert [(f["id"], f["ok"]) for f in filas] == [("a", True), ("b", False)]
+    assert filas[0]["answer"] == "Hay 924 lotes."

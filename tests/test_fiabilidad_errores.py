@@ -13,7 +13,7 @@ async def test_capa_que_no_se_pinta_sale_como_fallo_con_su_causa(monkeypatch):
         raise ValueError("Geometry has Z dimension but column does not")
 
     monkeypatch.setattr(m, "_cargar_artefacto", falla)
-    cfg = SimpleNamespace(id="tn_ambiente", tiles=SimpleNamespace(prefixes=[]))
+    cfg = SimpleNamespace(id="tn_ambiente", tiles=SimpleNamespace(prefixes=[]), trust="trusted")
     gr = {"geo_result": "1", "facts": {"total_en_catalogo": 6},
           "artifacts": [{"kind": "feature_collection", "name": "Sismos", "data": {"type": "FeatureCollection", "features": []}}]}
     out = await m._materializar(cfg, "usgs_sismos_en_zona", gr, {"session_id": "s"}, {})
@@ -36,7 +36,7 @@ async def test_si_otra_capa_si_quedo_el_paso_no_falla(monkeypatch):
 
     monkeypatch.setattr(m, "_cargar_artefacto", una_falla)
     monkeypatch.setattr(m, "_delta_de_capas", lambda *a, **k: None)
-    cfg = SimpleNamespace(id="x", tiles=SimpleNamespace(prefixes=[]))
+    cfg = SimpleNamespace(id="x", tiles=SimpleNamespace(prefixes=[]), trust="trusted")
     gr = {"geo_result": "1", "facts": {},
           "artifacts": [{"kind": "feature_collection", "name": "A"}, {"kind": "feature_collection", "name": "B"}]}
     out = await m._materializar(cfg, "t", gr, {"session_id": "s"}, {})
