@@ -171,8 +171,9 @@ lo delata (`GET /auditoria/verificar`).
 ### Lo que no es una capa
 
 El validador de texto del SQL filtra por coincidencia de subcadenas y se le escapan formas
-conocidas. El validador estructural con `sqlglot` existe, pero va en modo `shadow`
-(`SQL_AST_VALIDATION=shadow`): registra qué rechazaría y no bloquea. Trátalos como telemetría.
+conocidas: trátalo como telemetría. El validador estructural con `sqlglot` sí bloquea por
+defecto (`SQL_AST_VALIDATION=enforce`, `src/geo_copilot/core/config.py`); `shadow` sigue
+disponible para medir una base o un modelo nuevos, y en ese modo solo registra.
 
 ---
 
@@ -204,7 +205,7 @@ Repórtalo por el canal privado:
   leer es una decisión del operador.
 - **Que un análisis dé un número equivocado** —áreas en grados rotuladas como km², un shapefile
   sin `.prj` etiquetado 4326— es un error de corrección geoespacial. Va en un **issue público**,
-  no por el canal privado. Hay varios abiertos en `docs/AUDITORIA_2026-09-08.md` §1.
+  no por el canal privado.
 - **El modo desarrollo.** Con `ENVIRONMENT=development` la API va sin autenticación y `/docs` está
   abierto. Es el default, es conocido, y está en la lista de abiertos de abajo.
 - **Publicar los puertos a `0.0.0.0` a mano**, o correr a propósito con
@@ -217,13 +218,11 @@ Repórtalo por el canal privado:
 
 ## Abiertos conocidos (no hace falta reportarlos)
 
-Están verificados, con archivo y línea, en
-[`docs/AUDITORIA_2026-09-08.md`](docs/AUDITORIA_2026-09-08.md) §3 y en
-[`docs/AUDITORIA_SEGURIDAD_2026-07-27.md`](docs/AUDITORIA_SEGURIDAD_2026-07-27.md), sección de
-pendientes:
+Están verificados, con archivo y línea, en las auditorías internas del proyecto (no forman
+parte de este repositorio):
 
-1. `SQL_AST_VALIDATION` sigue en `shadow`. **AUD-04 no está cerrado: está observado.** El control
-   vivo es una denylist de texto a la que se le escapan formas conocidas.
+1. ~~`SQL_AST_VALIDATION` sigue en `shadow`~~: **cerrado**. El validador por árbol sintáctico
+   bloquea por defecto (`SQL_AST_VALIDATION=enforce`).
 2. ~~El WebSocket no valida el `session_id` de la ruta~~ — **cerrado en F6**: el socket exige un
    ticket de un solo uso de SU sesión y la propiedad por identidad (la sesión de otro: 4404).
 3. El filtro AST del sandbox no aplica `FORBIDDEN_NAMES` a accesos por atributo, y
@@ -247,8 +246,8 @@ Riesgos aceptados de la fase 6, con su porqué:
 10. **El realm de desarrollo trae un cliente con contraseña directa** (`geo-copilot-e2e`) para los
     tests automáticos. No debe existir en el proveedor de producción.
 
-Si encuentras una **explotación concreta** que vaya más allá de lo que esas dos auditorías ya
-describen, esa sí: canal privado.
+Si encuentras una **explotación concreta** que vaya más allá de lo que esta lista ya describe,
+esa sí: canal privado.
 
 ---
 

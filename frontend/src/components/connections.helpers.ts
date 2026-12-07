@@ -3,7 +3,7 @@
  * Lógica pura, sin React, para testearla. Los textos explican QUÉ significa cada
  * cosa para el usuario; los valores los decide el hub.
  */
-import type { McpServerStatus } from '@/services/api'
+import type { CambioTool, CambiosServidor, McpServerStatus } from '@/services/api'
 
 export type Tono = 'ok' | 'warn' | 'danger'
 
@@ -48,4 +48,23 @@ export function hostDe(url: string): string {
   } catch {
     return url
   }
+}
+
+// PR 9: el diff de una herramienta respecto de lo aprobado (modal «N herramientas cambiaron»)
+
+/** Un valor del diff, corto y legible. */
+export function valorDiff(v: unknown, tipo: CambioTool['tipo'], lado: 'antes' | 'ahora'): string {
+  if (lado === 'antes' && tipo === 'añadido') return '(no estaba)'
+  if (lado === 'ahora' && tipo === 'quitado') return '(quitado)'
+  const texto = typeof v === 'string' ? v : JSON.stringify(v)
+  return texto.length > 240 ? `${texto.slice(0, 240)} …` : texto
+}
+
+/** «9 cambiadas · 1 nueva · 9 con cambios geo». */
+export function resumenCambios(c: CambiosServidor): string {
+  const partes = []
+  if (c.cambiadas) partes.push(`${c.cambiadas} ${c.cambiadas === 1 ? 'cambiada' : 'cambiadas'}`)
+  if (c.nuevas) partes.push(`${c.nuevas} ${c.nuevas === 1 ? 'nueva' : 'nuevas'}`)
+  if (c.con_cambios_geo) partes.push(`${c.con_cambios_geo} con cambios geo`)
+  return partes.join(' · ')
 }

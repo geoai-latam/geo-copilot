@@ -241,8 +241,8 @@ class Settings(ConfigAutonomia, ConfigPresentacion, BaseSettings):
         description="Ruta del runner DENTRO del contenedor sandbox (montado read-only)",
     )
     # S2.4: los datasets del workspace llegan al sandbox como GeoParquet. `app`
-    # los escribe en `workspace_export_dir`; el sandbox docker ve ese mismo
-    # volumen, de solo lectura, en `sandbox_docker_datasets_root`.
+    # los escribe en `workspace_export_dir` y los manda en el payload (el sandbox
+    # no monta ese volumen: no ve los datasets de otras sesiones).
     # F3: servidores MCP enchufables (plan §3.2). Un archivo ausente = sin servidores.
     mcp_servers_path: str = Field(
         default="config/mcp_servers.yaml",
@@ -252,6 +252,23 @@ class Settings(ConfigAutonomia, ConfigPresentacion, BaseSettings):
         default=25, ge=0, le=1000,
         description="S3.7: por encima de este nº de tools MCP el LLM las busca con find_tools en vez de verlas todas",
     )
+    mcp_catalogo_max_chars: int = Field(
+        default=6000, ge=0, le=200_000,
+        description="Caracteres de NOMBRES de herramientas en el catálogo del prompt (los servicios, con su "
+                    "descripción y su conteo, van siempre; lo que no cabe se dice y se busca con find_tools)",
+    )
+    mcp_preseleccion_k: int = Field(
+        default=8, ge=0, le=50,
+        description="Herramientas MCP distintas que quedan activas al empezar el turno, por parecido con la consulta",
+    )
+    mcp_find_tools_limite: int = Field(
+        default=6, ge=1, le=50,
+        description="Candidatas que activa find_tools por `query` cuando el LLM no dice cuántas",
+    )
+    mcp_find_tools_max: int = Field(
+        default=10, ge=1, le=50,
+        description="Máximo de candidatas que find_tools activa por `query` aunque el LLM pida más",
+    )
     mcp_refresh_s: float = Field(
         default=60.0, ge=5, le=3600,
         description="Cada cuántos segundos se revalida el catálogo de tools de los servidores MCP",
@@ -260,7 +277,7 @@ class Settings(ConfigAutonomia, ConfigPresentacion, BaseSettings):
     # código y cortaban en silencio; ahora se dicen (al LLM) y se ajustan por entorno — un modelo con
     # ventana grande puede ver más salida.
     mcp_obs_max_chars: int = Field(
-        default=3000, ge=500, le=200_000,
+        default=6000, ge=500, le=200_000,
         description="Caracteres de la salida de un servicio conectado que ve el LLM (el recorte se le dice)",
     )
     mcp_geo_max_features: int = Field(
@@ -271,9 +288,9 @@ class Settings(ConfigAutonomia, ConfigPresentacion, BaseSettings):
         default_factory=lambda: os.path.join(tempfile.gettempdir(), "geo_copilot_ws"),
         description="Directorio donde app exporta los datasets del workspace (GeoParquet)",
     )
-    sandbox_docker_datasets_root: str = Field(
-        default="/data/workspace",
-        description="Ruta del volumen de datasets DENTRO del contenedor sandbox (read-only)",
+    sandbox_max_datasets_mb: int = Field(
+        default=64, ge=1,
+        description="Peso máximo (GeoParquet) de los datasets que una corrida lleva al sandbox",
     )
     sandbox_docker_bin: str = Field(
         default="docker",
@@ -414,6 +431,14 @@ class Settings(ConfigAutonomia, ConfigPresentacion, BaseSettings):
         ge=1,
         le=1000,
         description="Máximo de requests por minuto para rate limiting"
+    )
+    rate_limit_por_defecto: int = Field(
+        default=300,
+        ge=1,
+        description=(
+            "Peticiones por minuto, por ruta y por quien las hace, en las rutas que no fijan su "
+            "propio límite (sesión, metadatos, identidad…). Auditoría 2026-12-06: no tenían ninguno"
+        ),
     )
 
     # Debug

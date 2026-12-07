@@ -451,6 +451,45 @@ async def test_cancelar_mientras_se_notifica_no_deja_la_concesion_renovandose(re
     assert await aprobaciones.almacen().obtener(id_) is None and not m.get_pending_requests()
 
 
+@pytest.mark.asyncio
+async def test_cerrar_no_corta_al_renovador_a_mitad_de_renovar(redis_instalado, monkeypatch):
+    """Cancelar el renovador dentro de `renovar` dejaba su SET de la concesión en vuelo: llegaba
+    después del DEL de `resolver` y la solicitud seguía «esperada». Ahora se le avisa y termina su
+    ciclo antes de limpiar; nunca se corta a mitad de un comando de Redis."""
+    monkeypatch.setattr(aprobaciones, "RENOVAR_S", 0.01)
+    almacen = aprobaciones.almacen()
+    original = almacen.renovar
+    en_curso, cortados = asyncio.Event(), []
+
+    async def renovar_lento(id_):
+        en_curso.set()
+        try:
+            await asyncio.sleep(0.2)
+            await original(id_)
+        except asyncio.CancelledError:
+            cortados.append(id_)
+            raise
+
+    nunca = asyncio.Event()
+
+    async def notificar_colgado(_sesion, _datos):
+        await nunca.wait()
+
+    m = HITLManager(timeout=5, notification_callback=notificar_colgado)
+    tarea = asyncio.create_task(m.request_approval(
+        HITLActionType.SQL_EXECUTION, "SQL", "d", details={"sql": "SELECT 1"}, session_id="s1"))
+    await _hasta(lambda: m.get_pending_requests())
+    id_ = m.get_pending_requests()[0].id
+    monkeypatch.setattr(almacen, "renovar", renovar_lento)
+    await asyncio.wait_for(en_curso.wait(), 2)
+    tarea.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await tarea
+    assert cortados == []
+    assert not await almacen.esperada(id_)
+    assert await almacen.obtener(id_) is None
+
+
 # --------------------------------------------------------------------------- #3 · #5 · #15 · #27
 @pytest.mark.asyncio
 async def test_cerrar_el_socket_viejo_no_borra_la_presencia_del_nuevo(redis_instalado, servidor):

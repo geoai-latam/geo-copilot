@@ -11,7 +11,7 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import Any, cast
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from slowapi import _rate_limit_exceeded_handler
@@ -19,7 +19,7 @@ from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
 
 from geo_copilot.api.dependencies import get_app_state, reset_app_state
-from geo_copilot.api.limiter import limiter
+from geo_copilot.api.limiter import limite_por_defecto, limiter
 from geo_copilot.api.models import ErrorResponse, HealthResponse
 from geo_copilot.api.routes import (
     approval_router,
@@ -140,6 +140,7 @@ def create_app() -> FastAPI:
     # F7 (S7.3): métricas para Prometheus. Solo por la red interna: nginx no la expone y en
     # producción la app no publica puerto.
     @app.get("/metrics", include_in_schema=False)
+    @limiter.exempt
     async def metricas() -> Response:
         from geo_copilot.platform import observabilidad
 
@@ -194,6 +195,7 @@ def _crear(config: Any) -> FastAPI:
         # mensajes y trazas de las excepciones, sin el filtro de ?token= de platform/observabilidad.
         # La telemetría la lleva platform/observabilidad; las versiones viejas ignoran el argumento.
         telemetry=TELEMETRIA_FASTAPI_APAGADA,
+        dependencies=[Depends(limite_por_defecto)],
     )
     return app
 
@@ -245,6 +247,10 @@ def _rutas(app: FastAPI) -> None:
     from geo_copilot.api.routes.workspace import router as workspace_router
 
     app.include_router(workspace_router, prefix="/api/v1")
+    # Descargar una capa como archivo (GeoPackage, Shapefile, KML, GeoJSON, CSV, DXF).
+    from geo_copilot.api.routes.exportar import router as exportar_router
+
+    app.include_router(exportar_router, prefix="/api/v1")
     # F3: servidores MCP conectados (estado + re-aprobación de tools).
     from geo_copilot.api.routes.connections import router as connections_router
 
@@ -280,6 +286,7 @@ def _endpoints_basicos(app: FastAPI, config: Any) -> None:
         summary="Health check",
         description="Check the health status of the API and its components.",
     )
+    @limiter.exempt  # lo consultan el healthcheck de docker y los balanceadores
     async def health_check() -> JSONResponse:
         app_state = get_app_state()
 
@@ -306,6 +313,7 @@ def _endpoints_basicos(app: FastAPI, config: Any) -> None:
 
     # Root endpoint
     @app.get("/", tags=["Root"])
+    @limiter.exempt
     async def root():
         """Endpoint raíz con información básica."""
         return {

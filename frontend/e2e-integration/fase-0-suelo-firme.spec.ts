@@ -44,13 +44,13 @@ async function sendQuery(page: Page, text: string): Promise<void> {
   await input.press('Enter')
 }
 
-/** Texto de la última respuesta del asistente, cuando ya llegó. El mensaje
- * aparece primero como "Procesando consulta…" y luego se reemplaza. */
+/** Texto de la última respuesta del asistente, cuando ya llegó. Mientras se procesa, el mensaje
+ * muestra el indicador `.thinking` con el paso en curso («Entendiendo tu consulta…», …). */
 async function lastAnswer(page: Page, previas: number): Promise<string> {
   const msgs = page.locator('.msg.msg-assist')
   await expect.poll(() => msgs.count(), { timeout: 120_000 }).toBeGreaterThan(previas)
   await expect.poll(
-    async () => ((await msgs.last().textContent()) ?? '').includes('Procesando consulta'),
+    async () => (await msgs.last().locator('.thinking').count()) > 0,
     { timeout: 180_000 },
   ).toBe(false)
   return (await msgs.last().textContent()) ?? ''
@@ -135,7 +135,8 @@ test.describe('F0 · integración real', () => {
     await expect.poll(async () => {
       if (await rechazar.isVisible()) return 'aprobacion'
       const t = (await msgs.last().textContent().catch(() => '')) ?? ''
-      return t && !t.includes('Procesando consulta') ? 'respuesta' : ''
+      const enCurso = (await msgs.last().locator('.thinking').count().catch(() => 1)) > 0
+      return t && !enCurso ? 'respuesta' : ''
     }, { timeout: 180_000 }).not.toBe('')
 
     let respuesta: string

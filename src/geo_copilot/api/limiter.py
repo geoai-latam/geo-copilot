@@ -4,9 +4,13 @@ Rate limiter centralizado para la API.
 Usar este módulo para evitar duplicación del limiter en múltiples archivos.
 """
 
+from typing import Any, cast
+
+from fastapi import HTTPException
+from limits import parse
 from slowapi import Limiter
 from slowapi.util import get_remote_address
-from starlette.requests import Request
+from starlette.requests import HTTPConnection, Request
 
 from geo_copilot.core.config import get_settings
 
@@ -68,3 +72,27 @@ def _almacen_de_limites() -> str:
 
 # Limiter singleton - usar en app.py y en los routers
 limiter = Limiter(key_func=clave_de_limite, storage_uri=_almacen_de_limites())
+
+
+def _nombre(endpoint: Any) -> str:
+    return f"{endpoint.__module__}.{endpoint.__name__}"  # como lo registra slowapi
+
+
+async def limite_por_defecto(conexion: HTTPConnection) -> None:
+    """Límite para las rutas sin `@limiter.limit` propio (auditoría 2026-12-06: sesión,
+    metadatos, identidad, discovery y exportar no tenían ninguno). Holgado: un freno, no una cuota.
+
+    Es una dependencia de la app y no `default_limits` del `Limiter`: `SlowAPIMiddleware` busca el
+    handler en `app.routes`, y con FastAPI ≥0.16x las rutas de un router incluido no están ahí
+    (`_IncludedRouter`), así que el límite por defecto nunca se aplicaba. Aquí la ruta ya está
+    resuelta. Por ruta y por quien llama (`clave_de_limite`); las decoradas y las exentas, fuera.
+    """
+    endpoint = conexion.scope.get("endpoint")
+    if conexion.scope.get("type") != "http" or endpoint is None or not limiter.enabled:
+        return
+    nombre = _nombre(endpoint)
+    if nombre in limiter._route_limits or nombre in limiter._exempt_routes:
+        return
+    limite = parse(f"{get_settings().rate_limit_por_defecto}/minute")
+    if not limiter._limiter.hit(limite, "defecto", nombre, clave_de_limite(cast(Request, conexion))):
+        raise HTTPException(status_code=429, detail="Demasiadas peticiones: espera un minuto")

@@ -62,11 +62,87 @@ describe('ApprovalPanel — cerrar = rechazar', () => {
   it('un error de submit se muestra en el chat (no se traga)', async () => {
     submit.mockRejectedValue(new Error('network'))
     render(<ApprovalPanel />)
-    fireEvent.click(screen.getByText('Cancelar'))
+    fireEvent.click(screen.getByText('Rechazar'))
     await waitFor(() => {
       const msgs = (useChatStore.getState() as { messages: Array<{ content: string }> }).messages
       expect(msgs.some((m) => /no se pudo rechazar/i.test(m.content))).toBe(true)
     })
+  })
+})
+
+/**
+ * 2026-11-29 (medido en el navegador): la solicitud expiró a los 300 s y el modal quedó abierto
+ * sin poder cerrarse — aprobar daba 404 → «revisa tu conexión», Cancelar y Esc tampoco cerraban.
+ */
+const mensajes = () =>
+  (useChatStore.getState() as { messages: Array<{ content: string }> }).messages.map((m) => m.content)
+const errorHttp = (status: number, message = 'x') => Object.assign(new Error(message), { status })
+
+describe('ApprovalPanel — la solicitud ya no existe', () => {
+  it.each([404, 410])('aprobar con %i cierra el panel y dice que expiró (no «tu conexión»)', async (status) => {
+    submit.mockRejectedValue(errorHttp(status, 'La solicitud expiró: el agente siguió sin esa consulta.'))
+    useChatStore.setState({ isLoading: true } as never)
+    render(<ApprovalPanel />)
+    fireEvent.click(screen.getByText('Aprobar y ejecutar'))
+    await waitFor(() => expect(useUIStore.getState().pendingApprovals).toHaveLength(0))
+    expect(useUIStore.getState().showApprovalPanel).toBe(false)
+    expect(mensajes()).toContain('La solicitud expiró: el agente siguió sin esa consulta.')
+    expect(mensajes().some((m) => /conexión/i.test(m))).toBe(false)
+    expect(useChatStore.getState().chatStatus).not.toBe('error')
+  })
+
+  it('rechazar con 404 también cierra y avisa', async () => {
+    submit.mockRejectedValue(errorHttp(404))
+    render(<ApprovalPanel />)
+    fireEvent.click(screen.getByText('Rechazar'))
+    await waitFor(() => expect(useUIStore.getState().pendingApprovals).toHaveLength(0))
+    expect(mensajes().some((m) => /expiró/.test(m))).toBe(true)
+  })
+
+  it('Cancelar cierra al instante aunque la red falle, y dice que no pudo avisar', async () => {
+    submit.mockRejectedValue(new TypeError('Failed to fetch'))
+    render(<ApprovalPanel />)
+    fireEvent.click(screen.getByText('Cancelar'))
+    expect(useUIStore.getState().pendingApprovals).toHaveLength(0)  // sin esperar a la red
+    expect(useUIStore.getState().showApprovalPanel).toBe(false)
+    await waitFor(() => expect(mensajes().some((m) => /no pude avisar al servidor/.test(m))).toBe(true))
+  })
+
+  it('Esc cierra aunque la red no responda nunca', () => {
+    submit.mockReturnValue(new Promise(() => {}))
+    render(<ApprovalPanel />)
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(useUIStore.getState().pendingApprovals).toHaveLength(0)
+    expect(submit).toHaveBeenCalledWith('ap-1', expect.objectContaining({ action: 'reject' }))
+  })
+
+  it('Cancelar cierra aunque haya una aprobación colgada en vuelo', async () => {
+    submit.mockReturnValue(new Promise(() => {}))
+    render(<ApprovalPanel />)
+    fireEvent.click(screen.getByText('Aprobar y ejecutar'))
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1))
+    fireEvent.click(screen.getByText('Cancelar'))
+    expect(useUIStore.getState().pendingApprovals).toHaveLength(0)
+    expect(submit).toHaveBeenCalledTimes(1)  // no se manda un rechazo encima de la aprobación
+  })
+})
+
+describe('approval_closed del WebSocket', () => {
+  it('expirada: cierra el panel y lo dice', async () => {
+    const { cerrarAprobacionDelServidor } = await import('@/lib/aprobacionCerrada')
+    useChatStore.setState({ isLoading: true, chatStatus: 'waiting_approval' } as never)
+    cerrarAprobacionDelServidor({ approval_id: 'ap-1', status: 'expired' })
+    expect(useUIStore.getState().pendingApprovals).toHaveLength(0)
+    expect(useUIStore.getState().showApprovalPanel).toBe(false)
+    expect(mensajes()).toContain('La solicitud expiró: el agente siguió sin esa consulta.')
+    expect(useChatStore.getState().chatStatus).toBe('searching')
+  })
+
+  it('de una solicitud que esta pestaña ya cerró: no hace nada', async () => {
+    const { cerrarAprobacionDelServidor } = await import('@/lib/aprobacionCerrada')
+    cerrarAprobacionDelServidor({ approval_id: 'otra', status: 'expired' })
+    expect(useUIStore.getState().pendingApprovals).toHaveLength(1)
+    expect(mensajes()).toHaveLength(0)
   })
 })
 
