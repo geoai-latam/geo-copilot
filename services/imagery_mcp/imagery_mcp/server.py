@@ -36,6 +36,7 @@ from imagery_mcp import (
     tools_embeddings,
     tools_globales,
     tools_inundacion,
+    tools_mineria,
     tools_pares,
     tools_quemas,
     tools_series,
@@ -444,6 +445,7 @@ tools_inundacion.registrar(mcp, _wrap, settings.limits)
 tools_bosque.registrar(mcp, _wrap, settings.limits)
 tools_dosel.registrar(mcp, _wrap, settings.limits)
 tools_urbano.registrar(mcp, _wrap, settings.limits)
+tools_mineria.registrar(mcp, _wrap, settings.limits)
 
 
 # ---------------------------------------------------------------------------

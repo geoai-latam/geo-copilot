@@ -42,6 +42,7 @@ roadmap GEO_COPILOT). Spec completo: `docs/SPEC_C3_IMAGERY_MCP_2026-07-19.md`.
 | `imagery_forest_check` | compute | bosque y pérdida desde una fecha de corte (EUDR 2020-12-31) con JRC GFC2020 + Hansen v1.13 + JRC TMF en la misma rejilla: ha por fuente, pérdida por año, acuerdo JRC–Hansen + mapa. Hechos, no veredicto |
 | `imagery_canopy_height` | compute | altura del dosel con el CHMv2 de Meta/WRI (~1 m, CC BY 4.0): media y percentiles, ha por clase de altura y sobre un umbral (5 m FAO), % sin dato + mapa |
 | `imagery_urban_growth` | compute | superficie construida 1975–2030 con GHS-BUILT-S R2023A del JRC (~90 m; 2025 y 2030 proyectados): serie por época, cambio entre dos años (ha, %, tasa anual) + mapa de crecimiento |
+| `imagery_mining_signals` | compute | INDICIOS de minería a cielo abierto o aluvial: cambio fuerte de embeddings AlphaEarth entre dos años que en WorldCover 2021 es suelo desnudo o agua; parches con coordenadas para cruzar con ANM/ANLA; opcional parecido a una mina de ejemplo |
 
 ## Teselas (contrato de la capa visual)
 
