@@ -2,7 +2,7 @@
 
 import numpy as np
 import pytest
-from imagery_mcp import bosque, bosque_chequeo, lienzo
+from imagery_mcp import bosque, bosque_chequeo, lienzo, tools_bosque
 from imagery_mcp.config import Limits
 from rasterio.transform import from_origin
 
@@ -136,3 +136,15 @@ def test_la_leyenda_de_clases_trae_colores_para_la_app():
     assert ley["clases"] == [{"valor": 2, "etiqueta": "bosque", "color": "#2ca02c"},
                              {"valor": 3, "etiqueta": "pérdida", "color": "#d62728"}]
     assert ley["items"][0]["color"] == "#2ca02c" and ley["type"] == "categories"
+
+
+def test_la_perdida_que_cuenta_para_la_eudr_es_la_de_dentro_del_bosque_jrc(falso):
+    """Hansen solo confunde plantaciones con bosque (piloto: Puerto Wilches, 142 ha de «pérdida» en palma
+    con 2,8 ha de bosque JRC): la pérdida fuera del bosque de referencia (2023, columnas derechas) no entra."""
+    r = bosque_chequeo.run_forest_check(caja(-74.0, 3.9967, -73.9967, 4.0), Limits())
+    px = bosque.ha_por_pixel(falso["transform"], 1)[0, 0]
+    j = r["jrc_gfc2020"]
+    assert j["perdida_hansen_despues_del_corte_en_este_bosque_ha_por_anio"] == {"2022": pytest.approx(20 * px, rel=0.01)}
+    assert j["deforestacion_tmf_despues_del_corte_en_este_bosque_ha_por_anio"] == {"2022": pytest.approx(20 * px, rel=0.01)}
+    filas = {f["indicador"]: f["ha"] for f in tools_bosque._filas(r)}
+    assert filas["pérdida Hansen después del corte DENTRO de ese bosque"] == pytest.approx(20 * px, abs=0.01)

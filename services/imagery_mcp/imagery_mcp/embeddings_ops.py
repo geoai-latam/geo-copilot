@@ -31,7 +31,6 @@ def _eng():
 
 def _mascara(geojson: dict, emb: Any) -> np.ndarray:
     """Píxeles de la rejilla dentro de la geometría (polígono) o el píxel del punto."""
-    from rasterio.features import geometry_mask
     from rasterio.warp import transform_geom
 
     from imagery_mcp.aoi import geometrias
@@ -50,7 +49,9 @@ def _mascara(geojson: dict, emb: Any) -> np.ndarray:
         else:
             areas.append(g)
     if areas:
-        m |= geometry_mask(areas, out_shape=forma, transform=emb.transform, invert=True, all_touched=True)
+        from imagery_mcp.aoi import mascara_area
+
+        m |= mascara_area(areas, forma, emb.transform)
     return m
 
 
