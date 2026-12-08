@@ -89,7 +89,8 @@ def _hrefs(scene: Any, nombres: list[str]) -> dict[str, str]:
     return hrefs  # type: ignore[return-value]
 
 
-def leer_bandas(provider: Any, scene: Any, nombres: list[str], bbox: Any, limits: Any) -> Bandas:
+def leer_bandas(provider: Any, scene: Any, nombres: list[str], bbox: Any, limits: Any,
+                max_lado_px: int | None = None) -> Bandas:
     """Lee las bandas en paralelo, las lleva a la grilla de la primera y pone NaN donde hay nube
     o nodata (un 0 en cualquier banda es el nodata del recorte)."""
     from concurrent.futures import ThreadPoolExecutor
@@ -105,7 +106,8 @@ def leer_bandas(provider: Any, scene: Any, nombres: list[str], bbox: Any, limits
     with ThreadPoolExecutor(max_workers=3) as pool:
         futuros = {n: pool.submit(eng.read_band_window, provider.sign(h), bbox,
                                   retries=limits.band_read_retries, resign=_resigner(provider, h),
-                                  scaling=scene_scaling(scene, n)) for n, h in hrefs.items()}
+                                  scaling=scene_scaling(scene, n), max_lado_px=max_lado_px)
+                   for n, h in hrefs.items()}
         ventanas = {n: f.result() for n, f in futuros.items()}
     ref = ventanas[nombres[0]]
     alineadas = {n: (w if w.data.shape == ref.data.shape else eng.reproject_like(w, ref)).data
