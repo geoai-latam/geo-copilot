@@ -18,7 +18,7 @@ from typing import Any
 import numpy as np
 
 from imagery_mcp import lienzo
-from imagery_mcp.aoi import aoi_bbox, check_aoi
+from imagery_mcp.aoi import aoi_bbox, check_lado
 
 URL = ("https://jrc-ghsl.s3.eu-central-1.amazonaws.com/ghs-built-s/r2023a/4326/3asec/{e}/"
        "GHS_BUILT_S_E{e}_GLOBE_R2023A_4326_3ss_V1_0.tif")
@@ -73,7 +73,7 @@ def run_urban_growth(aoi_geojson: dict, limits: Any, *, year_a: int = 2000, year
     if a >= b:
         raise eng.ImageryError("year_a debe ser anterior a year_b")
     bbox = aoi_bbox(aoi_geojson)
-    check_aoi(bbox, limits)
+    check_lado(bbox, 2.0, "el crecimiento urbano")
     capas, tr = leer(bbox)
     forma = capas[a].shape
     dentro = mascara_aoi(aoi_geojson, forma, tr)

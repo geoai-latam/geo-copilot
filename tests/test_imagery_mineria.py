@@ -33,12 +33,15 @@ def falso(monkeypatch, tmp_path):
     wc = np.full((N, N), 10, dtype="uint8")
     wc[5:15, 5:15] = mineria.SUELO_DESNUDO
     monkeypatch.setattr(mineria, "worldcover_en", lambda emb, bbox: wc)
+    agua = np.zeros((N, N), dtype="uint8")
+    monkeypatch.setattr(mineria, "agua_historica_en", lambda emb, bbox: agua)
+    return agua
 
 
 def test_indicio_solo_donde_cambio_y_quedo_desnudo(falso):
     r = mineria.run_mining_signals(caja(-75.0, 4.5, -74.9, 4.6), Limits())
     assert r["cambio_fuerte_ha"] == pytest.approx(1.25)           # 125 píxeles de 0,01 ha
-    assert r["indicio_suelo_desnudo_o_agua_ha"] == pytest.approx(1.0)
+    assert r["indicio_fuera_de_cauce_ha"] == pytest.approx(1.0) and r["en_cauce_historico_ha"] == 0
     assert r["cambio_fuerte_por_cobertura_2021_ha"] == {"Suelo desnudo / escasa vegetación": 1.0, "Árboles": 0.25}
     p = r["parches"]
     assert len(p) == 1 and p[0]["ha"] == pytest.approx(1.0) and p[0]["cambio_medio"] == pytest.approx(1.0, abs=1e-3)
@@ -66,3 +69,37 @@ def test_anios_al_reves(falso):
 
     with pytest.raises(ImageryError):
         mineria.run_mining_signals(caja(-75.0, 4.5, -74.9, 4.6), Limits(), year_a=2024, year_b=2018)
+
+
+def test_cambio_en_cauce_sale_aparte_no_se_esconde(falso):
+    falso[5:15, 5:10] = 40          # la mitad del bloque fue agua el 40 % del tiempo (un río que se mueve)
+    r = mineria.run_mining_signals(caja(-75.0, 4.5, -74.9, 4.6), Limits())
+    assert r["indicio_fuera_de_cauce_ha"] == pytest.approx(0.5)
+    assert r["en_cauce_historico_ha"] == pytest.approx(0.5)
+    assert len(r["parches_en_cauce"]) == 1 and "minería aluvial" in r["en_cauce_significa"]
+
+
+def test_nombre_de_tesela_gsw():
+    assert mineria.nombre_gsw(10, -80) == "80W_10N" and mineria.nombre_gsw(0, -80) == "80W_0N"
+    assert mineria.nombre_gsw(-10, 20) == "20E_10S"
+
+
+def test_agua_historica_respeta_los_ceros(tmp_path, monkeypatch):
+    """Regresión: con nodata=0 el VRT rellenaba los ceros y TODO salía «en cauce» (Cerrejón entero)."""
+    import rasterio
+    from rasterio.transform import from_origin as fo
+
+    occ = np.zeros((400, 400), dtype="uint8")
+    occ[:, 10:14] = 60                                       # un río de ~110 m dentro de la rejilla de 1 km
+    ruta = tmp_path / "occurrence_80W_10Nv1_4_2021.tif"
+    with rasterio.open(ruta, "w", driver="GTiff", width=400, height=400, count=1, dtype="uint8",
+                       crs="EPSG:4326", transform=fo(-75.0, 4.6, 0.00025, 0.00025)) as d:
+        d.write(occ, 1)
+    monkeypatch.setattr(mineria, "GSW", str(tmp_path / "occurrence_{tesela}v1_4_2021.tif"))
+    from rasterio.warp import transform as tr
+
+    x, y = tr("EPSG:4326", "EPSG:32618", [-75.0], [4.6])
+    emb = emb_mod.Embeddings(np.zeros((emb_mod.DIMS, 100, 100), "int8"), from_origin(x[0], y[0], 10, 10),
+                             "EPSG:32618", 2024, [])
+    agua = mineria.agua_historica_en(emb, (-75.0, 4.5, -74.9, 4.6))
+    assert 0.02 < (agua > 0).mean() < 0.3                    # solo la franja del río, no todo

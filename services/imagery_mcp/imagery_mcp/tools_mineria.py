@@ -15,7 +15,8 @@ def resultado(r: dict) -> dict:
         return r
     ras = r["raster"]
     a, b = r["anios"]
-    items = [{"label": f"cambio fuerte {a}–{b} que quedó en suelo desnudo o agua (indicio)", "index": 3},
+    items = [{"label": f"cambio fuerte {a}–{b} a suelo desnudo o agua FUERA de cauce (indicio de tajo)", "index": 3},
+             {"label": "lo mismo DENTRO de un cauce histórico (río o minería aluvial: revisar)", "index": 0},
              {"label": f"cambio fuerte {a}–{b}, otra cobertura", "index": 1}]
     if r.get("parecido_al_ejemplo"):
         items.append({"label": "parecido a la mina de ejemplo", "index": 4})
@@ -37,7 +38,8 @@ def registrar(mcp, wrap, limits) -> None:
                                similarity_threshold: float | None = None) -> dict[str, Any]:
         """INDICIOS DE MINERÍA a cielo abierto o aluvial en una zona: píxeles cuyo embedding AlphaEarth cambió
         fuerte entre `year_a` y `year_b` (1 − coseno ≥ `change_threshold`) y que en ESA WorldCover 2021 son
-        suelo desnudo o agua. Opcional: `example_geojson` (polígono de una mina conocida dentro del AOI) para
+        suelo desnudo o agua; separa lo que cae en un cauce histórico (JRC Global Surface Water), que puede ser el río
+        moviendo sus barras o minería aluvial. Opcional: `example_geojson` (polígono de una mina conocida dentro del AOI) para
         marcar lo que se le parece. Devuelve ha, cobertura final del cambio, los parches mayores con
         coordenadas y un mapa. Son INDICIOS, no acusaciones: cruza cada parche con los títulos y solicitudes de
         la ANM y licencias ANLA (Terrnova) antes de concluir nada."""

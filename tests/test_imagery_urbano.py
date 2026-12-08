@@ -52,3 +52,10 @@ def test_anios_invalidos(falso, a, b):
 
     with pytest.raises(ImageryError):
         urbano.run_urban_growth(caja(-74.0, 4.0, -73.99, 4.01), Limits(), year_a=a, year_b=b)
+
+
+def test_un_punto_no_es_un_area(falso):
+    from imagery_mcp.engine import ImageryError
+
+    with pytest.raises(ImageryError, match="necesita un ÁREA"):
+        urbano.run_urban_growth({"type": "Point", "coordinates": [-72.9, 11.0]}, Limits())

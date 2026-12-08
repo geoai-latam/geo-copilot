@@ -16,7 +16,7 @@ from typing import Any
 import numpy as np
 
 from imagery_mcp import lienzo
-from imagery_mcp.aoi import aoi_bbox, check_aoi
+from imagery_mcp.aoi import aoi_bbox, check_aoi, dentro_del_aoi
 from imagery_mcp.lectura import leer_bandas
 
 #: (límite inferior, clase) en orden; la última clase va hasta +∞. Key & Benson (2006), tabla de USGS.
@@ -106,7 +106,8 @@ def run_burn_severity(provider: Any, aoi_geojson: dict, limits: Any, *, event_da
     nbr_b, win_b = _nbr(provider, despues, bbox, limits)
     if nbr_b.shape != nbr_a.shape or win_b.transform != win_a.transform or win_b.crs != win_a.crs:
         nbr_b = eng.reproject_like(win_b, win_a).data
-    dnbr = nbr_a - nbr_b
+    dentro = dentro_del_aoi((nbr_a - nbr_b).shape, aoi_geojson, win_a.transform, win_a.crs)
+    dnbr = np.where(dentro, nbr_a - nbr_b, np.nan)
     with np.errstate(divide="ignore", invalid="ignore"):
         rbr = dnbr / (nbr_a + 1.001)
     ha_px = abs(win_a.transform.a * win_a.transform.e) / 1e4
@@ -121,7 +122,7 @@ def run_burn_severity(provider: Any, aoi_geojson: dict, limits: Any, *, event_da
         "par_elegido_automaticamente": par,
         "clases": clases,
         "ha_quemadas": round(float(quemado.sum()) * ha_px, 2), "umbral_quemado_dnbr": QUEMADO_DESDE,
-        "ha_px": round(ha_px, 4), "px_sin_dato_pct": round(100.0 * float((~np.isfinite(dnbr)).mean()), 1),
+        "ha_px": round(ha_px, 4), "px_sin_dato_pct": round(100.0 * float((~np.isfinite(dnbr[dentro])).mean()), 1),   # dentro del polígono
         "dnbr_stats": eng.array_stats(dnbr) if np.isfinite(dnbr).any() else None,
         "offset_fenologico": offset,
         "ha_quemadas_tras_offset": None if offset is None else round(

@@ -62,3 +62,10 @@ def test_sin_teselas_lo_dice(monkeypatch):
     monkeypatch.setattr(dosel, "leer", lambda bbox: {"teselas_leidas": 0})
     with pytest.raises(ImageryError, match="no tiene teselas"):
         dosel.run_canopy_height(caja(-30.0, 0.0, -29.99, 0.01), Limits())
+
+
+def test_nivel_de_overview_segun_el_paso():
+    assert dosel.nivel_overview(dosel.PASO_NATIVO) is None          # predio: nativo
+    assert dosel.nivel_overview(dosel.PASO_NATIVO * 2.5) == 0       # ×2
+    assert dosel.nivel_overview(30.0) == 3                          # ×16 = 19 m ≤ 30 m < ×32
+    assert dosel.nivel_overview(500.0) == 5                         # el más grueso

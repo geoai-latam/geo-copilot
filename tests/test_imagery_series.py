@@ -16,7 +16,7 @@ from imagery_mcp.config import Limits
 from imagery_mcp.providers import Scene
 from rasterio.transform import from_origin
 
-AOI = {"type": "Polygon", "coordinates": [[[-74.1, 4.6], [-74.09, 4.6], [-74.09, 4.61], [-74.1, 4.61], [-74.1, 4.6]]]}
+AOI = {"type": "Polygon", "coordinates": [[[-74.11, 4.6], [-74.09, 4.6], [-74.09, 4.62], [-74.11, 4.62], [-74.11, 4.6]]]}   # cubre los rasters falsos (600000 E, 510000 N, 18N)
 _TR = from_origin(600000, 510000, 10, 10)
 
 

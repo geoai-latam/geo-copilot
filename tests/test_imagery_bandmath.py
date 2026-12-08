@@ -141,7 +141,7 @@ def test_run_band_math_de_punta_a_punta(lienzo_tmp, monkeypatch):
         return engine.BandWindow(datos, _TRANSFORM, "EPSG:32618", bbox)
 
     monkeypatch.setattr(engine, "read_band_window", _leer)
-    aoi = {"type": "Polygon", "coordinates": [[[-74.1, 4.6], [-74.09, 4.6], [-74.09, 4.61], [-74.1, 4.61], [-74.1, 4.6]]]}
+    aoi = {"type": "Polygon", "coordinates": [[[-74.11, 4.6], [-74.09, 4.6], [-74.09, 4.62], [-74.11, 4.62], [-74.11, 4.6]]]}
     r = tools_bandmath.run_band_math(_Proveedor(_escena()), aoi, Limits(), recipe="evi")
     evi = 2.5 * 0.35 / (0.40 + 0.30 - 0.30 + 1)
     assert r["stats"]["mean"] == pytest.approx(evi, abs=1e-3)

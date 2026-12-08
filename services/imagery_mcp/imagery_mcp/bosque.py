@@ -22,14 +22,18 @@ from typing import Any
 import numpy as np
 
 HANSEN = "https://storage.googleapis.com/earthenginepartners-hansen/GFC-2025-v1.13/Hansen_GFC-2025-v1.13_{capa}_{tesela}.tif"
-JRC_GFC = "https://jeodpp.jrc.ec.europa.eu/ftp/jrc-opendata/FOREST/GFC2020/LATEST/single-cog/JRC_GFC2020_V4_COG.tif"
+#: el espejo de Epoch en source.coop (mismo sha256 que el original) primero: el servidor del JRC (jeodpp) estuvo
+#: caído en las pruebas del 2026-12-08 (0 bytes en 60 s); el original queda de respaldo
+JRC_GFC = ("https://data.source.coop/epoch/jrc-global-forest-cover-2020/v4/JRC_GFC2020_V4_COG.tif",
+           "https://jeodpp.jrc.ec.europa.eu/ftp/jrc-opendata/FOREST/GFC2020/LATEST/single-cog/JRC_GFC2020_V4_COG.tif")
+PLAZO_S = 120   # una fuente lenta no se come el tope de 180 s de la tool: se declara no disponible
 TMF = "https://data.source.coop/epoch/jrc-tmf/v1_2025/{tesela}/{capa}.tif"
 PASO = 8.333333333333333e-05   # 10 m en el ecuador: la rejilla del JRC GFC2020
 MAX_LADO = 2500
 FUENTES = {
     "jrc_gfc2020": {"nombre": "JRC Global Forest Cover 2020 V4", "licencia": "Datos abiertos de la Comisión Europea "
-                    "(Decisión 2011/833/UE), con atribución", "cita": "European Commission, Joint Research Centre (2025): "
-                    "Global map of Forest Cover 2020 – version 4"},
+                    "(Decisión 2011/833/UE), con atribución", "cita": "Colditz, R. et al. (2026): Global map of forest cover "
+                    "2020 - version 4. European Commission, JRC. http://data.europa.eu/89h/cf7c49ea-8f00-4c5a-bd40-6f25dc341580"},
     "hansen": {"nombre": "Hansen/UMD/Google/USGS/NASA Global Forest Change 2000–2025 v1.13", "licencia": "CC BY 4.0",
                "cita": "Hansen, M. C. et al. 2013. Science 342: 850–53. Datos v1.13."},
     "tmf": {"nombre": "JRC Tropical Moist Forests v1.2025 (espejo COG de Epoch en source.coop)",
@@ -87,6 +91,17 @@ def leer_en_rejilla(url: str, tr: Any, alto: int, ancho: int, relleno: int = 0) 
         raise _eng().ImageryError(f"no se pudo leer {url.rsplit('/', 1)[-1]}: {str(exc)[:140]}") from exc
 
 
+def leer_primera(urls: tuple[str, ...], tr: Any, alto: int, ancho: int) -> np.ndarray | None:
+    """La primera copia que se deje leer (espejo, luego original); el último error sube si fallan todas."""
+    error: Exception | None = None
+    for url in urls:
+        try:
+            return leer_en_rejilla(url, tr, alto, ancho)
+        except _eng().ImageryError as exc:
+            error = exc
+    raise error if error else _eng().ImageryError("sin copias de la capa")
+
+
 def mosaico(plantilla: str, nombrar, capa: str, bbox: tuple, tr: Any, alto: int, ancho: int) -> np.ndarray | None:
     """Las teselas de 10° de una capa pegadas en la rejilla (el primer valor no nulo gana)."""
     partes = [leer_en_rejilla(plantilla.format(capa=capa, tesela=nombrar(n, o)), tr, alto, ancho)
@@ -103,17 +118,28 @@ def mosaico(plantilla: str, nombrar, capa: str, bbox: tuple, tr: Any, alto: int,
 def leer_todo(bbox: tuple) -> dict[str, Any]:
     tr, alto, ancho = rejilla(bbox)
     trabajos = {
-        "jrc": lambda: leer_en_rejilla(JRC_GFC, tr, alto, ancho),
+        "jrc": lambda: leer_primera(JRC_GFC, tr, alto, ancho),
         "dosel2000": lambda: mosaico(HANSEN, nombre_hansen, "treecover2000", bbox, tr, alto, ancho),
         "perdida": lambda: mosaico(HANSEN, nombre_hansen, "lossyear", bbox, tr, alto, ancho),
         "tmf2020": lambda: mosaico(TMF, nombre_tmf, "AnnualChange_2020", bbox, tr, alto, ancho),
         "tmf_defo": lambda: mosaico(TMF, nombre_tmf, "DeforestationYear", bbox, tr, alto, ancho),
         "tmf_degr": lambda: mosaico(TMF, nombre_tmf, "DegradationYear", bbox, tr, alto, ancho),
     }
-    with ThreadPoolExecutor(max_workers=len(trabajos)) as pool:
-        futuros = {k: pool.submit(f) for k, f in trabajos.items()}
-        capas = {k: f.result() for k, f in futuros.items()}
-    return {"transform": tr, "alto": alto, "ancho": ancho, **capas}
+    import time
+    from concurrent.futures import TimeoutError as PlazoVencido
+
+    pool = ThreadPoolExecutor(max_workers=len(trabajos))
+    futuros = {k: pool.submit(f) for k, f in trabajos.items()}
+    fin, capas, errores = time.monotonic() + PLAZO_S, {}, {}
+    for k, fut in futuros.items():
+        try:
+            capas[k] = fut.result(timeout=max(0.0, fin - time.monotonic()))
+        except PlazoVencido:
+            capas[k], errores[k] = None, f"no respondió en {PLAZO_S} s"
+        except (_eng().ImageryError, OSError) as exc:   # una fuente caída no tumba las otras: se declara
+            capas[k], errores[k] = None, str(exc)[:200]
+    pool.shutdown(wait=False, cancel_futures=True)
+    return {"transform": tr, "alto": alto, "ancho": ancho, "errores": errores, **capas}
 
 
 def ha_por_pixel(tr: Any, alto: int) -> np.ndarray:

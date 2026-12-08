@@ -19,7 +19,7 @@ from typing import Any
 import numpy as np
 
 from imagery_mcp import bandmath
-from imagery_mcp.aoi import aoi_bbox, bbox_polygon, check_aoi
+from imagery_mcp.aoi import aoi_bbox, bbox_polygon, check_aoi, dentro_del_aoi
 from imagery_mcp.lectura import leer_bandas
 from imagery_mcp.pares import geometria
 
@@ -67,17 +67,19 @@ def elegir_fechas(escenas: list, bbox: Any) -> tuple[list, int]:
 
 
 def _observacion(provider: Any, scene: Any, arbol: Any, usadas: list[str], dominio: Any, bbox: Any,
-                 limits: Any) -> dict:
+                 limits: Any, aoi: dict) -> dict:
     fila: dict[str, Any] = {"fecha": str(scene.datetime)[:10], "escena": scene.id,
                             "nubes_escena_pct": round(scene.cloud_pct, 1)}
     try:
         leidas = leer_bandas(provider, scene, usadas, bbox, limits, max_lado_px=MAX_LADO_PX)
         datos = bandmath.evaluar(arbol, leidas.valores)
+        dentro = dentro_del_aoi(datos.shape, aoi, leidas.transform, leidas.crs)
+        datos = np.where(dentro, datos, np.nan)
         bandmath.fuera_de_dominio(datos, dominio)
     except _eng().ImageryError as exc:
         return {**fila, "error": str(exc)[:200]}
     validos = datos[np.isfinite(datos)]
-    fila["validos_pct"] = round(100.0 * validos.size / max(1, datos.size), 1)
+    fila["validos_pct"] = round(100.0 * validos.size / max(1, int(dentro.sum())), 1)   # del polígono, no del recuadro
     if validos.size:
         fila.update(media=round(float(validos.mean()), 4), p10=round(float(np.percentile(validos, 10)), 4),
                     p50=round(float(np.percentile(validos, 50)), 4), p90=round(float(np.percentile(validos, 90)), 4))
@@ -149,7 +151,7 @@ def run_time_series(provider: Any, aoi_geojson: dict, limits: Any, *, index: str
         raise _eng().ImageryError(f"no hay escenas que cubran el AOI entre {d0} y {d1} con nubes < "
                                   f"{max_cloud_pct:g} %: amplía el periodo o sube max_cloud_pct")
     with ThreadPoolExecutor(max_workers=3) as pool:
-        obs = list(pool.map(lambda s: _observacion(provider, s, arbol, usadas, ficha.get("dominio"), bbox, limits),
+        obs = list(pool.map(lambda s: _observacion(provider, s, arbol, usadas, ficha.get("dominio"), bbox, limits, aoi_geojson),
                             elegidas))
     return {
         "index": {"id": index, "nombre": ficha["nombre"], "formula": expr, "lectura": ficha.get("lectura")},
