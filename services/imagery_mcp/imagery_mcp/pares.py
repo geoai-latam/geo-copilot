@@ -20,6 +20,7 @@ from imagery_mcp.aoi import aoi_bbox, bbox_polygon, check_aoi
 _TESELA = re.compile(r"_T(\d{2}[A-Z]{3})_")
 _ORBITA = re.compile(r"_R(\d{3})_")
 _LANDSAT = re.compile(r"^L[COTE]0\d_\w{4}_(\d{6})_")
+_HLS = re.compile(r"^HLS\.[SL]30\.T(\d{2}[A-Z]{3})\.")
 MAX_VENTANA_DIAS = 730
 MAX_POR_LADO = 100
 
@@ -32,7 +33,7 @@ def _eng():
 
 def geometria(scene_id: str) -> str | None:
     """Tesela MGRS (+ órbita relativa) de Sentinel-2, o path/row de Landsat: la geometría de vista."""
-    t, o, ls = _TESELA.search(scene_id), _ORBITA.search(scene_id), _LANDSAT.match(scene_id)
+    t, o, ls = _TESELA.search(scene_id) or _HLS.match(scene_id), _ORBITA.search(scene_id), _LANDSAT.match(scene_id)
     if t:
         return f"{t.group(1)}{'/R' + o.group(1) if o else ''}"
     return f"WRS {ls.group(1)}" if ls else None

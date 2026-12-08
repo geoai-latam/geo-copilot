@@ -137,15 +137,12 @@ def _periodo(date_from: str | None, date_to: str | None) -> tuple[date, date]:
 def run_time_series(provider: Any, aoi_geojson: dict, limits: Any, *, index: str = "ndvi",
                     date_from: str | None = None, date_to: str | None = None, max_cloud_pct: float = 60.0,
                     collection: str | None = None) -> dict:
-    from imagery_mcp.operaciones import _con_coleccion
-
     expr, ficha = expresion_de(index)
     arbol, usadas = bandmath.analizar(expr, set(bandmath_universo()))
     bbox = aoi_bbox(aoi_geojson)
     check_aoi(bbox, limits)
     d0, d1 = _periodo(date_from, date_to)
-    escenas = provider.search(bbox_polygon(bbox), d0.isoformat(), d1.isoformat(), max_cloud_pct, 200,
-                              **_con_coleccion(collection))
+    escenas = buscar_escenas(provider, bbox, d0, d1, max_cloud_pct, collection)
     elegidas, omitidas = elegir_fechas(escenas, bbox)
     if not elegidas:
         raise _eng().ImageryError(f"no hay escenas que cubran el AOI entre {d0} y {d1} con nubes < "
@@ -162,6 +159,21 @@ def run_time_series(provider: Any, aoi_geojson: dict, limits: Any, *, index: str
                      "fechas_omitidas_por_tope": omitidas, "tope_fechas": MAX_FECHAS,
                      "min_validos_pct": MIN_VALIDOS_PCT, "lectura_reducida_si_lado_px_mayor_que": MAX_LADO_PX},
     }
+
+
+def buscar_escenas(provider: Any, bbox: Any, d0: date, d1: date, max_cloud_pct: float,
+                   collection: str | None) -> list:
+    """Las escenas del periodo; `collection="hls"` junta HLS Sentinel-2 y HLS Landsat (armonizados a
+    30 m: la serie más densa, una fecha cada 2–3 días antes de nubes)."""
+    from imagery_mcp.operaciones import _con_coleccion
+    from imagery_mcp.providers import HLS
+
+    colecciones = HLS if collection == "hls" else (collection,)
+    escenas: list = []
+    for c in colecciones:
+        escenas += provider.search(bbox_polygon(bbox), d0.isoformat(), d1.isoformat(), max_cloud_pct, 200,
+                                   **_con_coleccion(c))
+    return escenas
 
 
 def bandmath_universo() -> set[str]:
