@@ -106,10 +106,31 @@ def mejor_escena_local(provider: Any, el: Any, nombres: list[str], limits: Any) 
     return ordenadas[mejor], sondeo
 
 
+def cuadro_si_es_punto(aoi: dict, radio_m: float) -> dict:
+    """Un punto (o puntos) → el cuadro de `radio_m` alrededor: «mira 1 km alrededor de -76.528, 1.030» no
+    necesitaba que el agente fabricara un polígono (el mini terminaba pidiendo marcar el mapa)."""
+    import math
+
+    from imagery_mcp.aoi import geometrias
+
+    geoms = geometrias(aoi)
+    if not geoms or any(g.get("type") not in ("Point", "MultiPoint") for g in geoms):
+        return aoi
+    pts = [p for g in geoms for p in ([g["coordinates"]] if g["type"] == "Point" else g["coordinates"])]
+    r = max(50.0, min(float(radio_m), 25_000.0))
+    lat = sum(p[1] for p in pts) / len(pts)
+    dy, dx = r / 110_574.0, r / (111_320.0 * max(0.01, math.cos(math.radians(lat))))
+    x0, x1 = min(p[0] for p in pts) - dx, max(p[0] for p in pts) + dx
+    y0, y1 = min(p[1] for p in pts) - dy, max(p[1] for p in pts) + dy
+    return {"type": "Polygon", "coordinates": [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]}
+
+
 def run_preview(provider: Any, aoi_geojson: dict, limits: Any, *, product: str = "true_color",
                 date_from: str | None = None, date_to: str | None = None, scene_id: str | None = None,
-                max_cloud_pct: float | None = None, collection: str | None = None, max_px: int = 512) -> dict:
+                max_cloud_pct: float | None = None, collection: str | None = None, max_px: int = 512,
+                radius_m: float = 500.0) -> dict:
     eng = _eng()
+    aoi_geojson = cuadro_si_es_punto(aoi_geojson, radius_m)
     lado = max(64, min(int(max_px), MAX_LADO))
     nombres = _bandas_de(product)
     nubes = max_cloud_pct if (max_cloud_pct is not None or scene_id) else NUBES_CANDIDATAS
