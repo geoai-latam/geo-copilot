@@ -426,8 +426,11 @@ services:
     deploy:
       resources:
         limits:
-          cpus: '1'
-          memory: 1G
+          # 4 CPU / 4 GB (2026-12-08): los embeddings AlphaEarth leen 64 bandas en 8 hilos y guardan
+          # (64, 1200, 1200) int8 por año (~90 MB; el cambio lleva dos); el compuesto de 12 escenas
+          # en color ya rozaba 540 MB de 1 GB. Ajustable con IMAGERY_CPUS / IMAGERY_MEM.
+          cpus: '${IMAGERY_CPUS:-4}'
+          memory: ${IMAGERY_MEM:-4G}
     security_opt:
       - no-new-privileges:true
 
