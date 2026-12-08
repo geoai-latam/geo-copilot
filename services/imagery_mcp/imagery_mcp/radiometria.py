@@ -78,6 +78,12 @@ INDICES: dict[str, dict] = {
              "lectura": "superficie construida o suelo desnudo: alto = construido; <0 = vegetación o agua"},
     "ndmi": {"bandas": ("nir", "swir16"), "nombre": "NDMI", "colormap": "rdylgn",
              "lectura": "humedad de la vegetación: alto = húmeda; bajo = estrés hídrico o suelo seco"},
+    "nbr": {"bandas": ("nir", "swir22"), "nombre": "NBR", "colormap": "rdylgn",
+            "lectura": "quema (Key y Benson 2006): alto = vegetación sana; bajo o negativo = área quemada o "
+                       "suelo desnudo; la severidad se mide con la diferencia antes − después (dNBR)"},
+    "mndwi": {"bandas": ("green", "swir16"), "nombre": "MNDWI", "colormap": "rdbu",
+              "lectura": "agua modificado (Xu 2006): >0 = agua, separa mejor que el NDWI el agua de lo "
+                         "construido y del agua turbia de ríos con sedimento"},
 }
 
 

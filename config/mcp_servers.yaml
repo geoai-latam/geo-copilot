@@ -17,13 +17,13 @@ servers:
   # entra por el hub genérico: el núcleo ya no tiene código propio de imagery.
   - id: imagery
     url: http://imagery-mcp:9100/mcp
-    description: "Imagery satelital Sentinel-2 / Landsat: índices espectrales de una zona o por feature (NDVI vegetación, NDWI agua superficial, NDBI construido o suelo desnudo, NDMI humedad), cambio entre fechas y composiciones de color."
+    description: "Imagery satelital Sentinel-2 / Landsat: índices espectrales de una zona o por feature (NDVI vegetación, NDWI/MNDWI agua, NDBI construido, NDMI humedad, NBR quemas; EVI/SAVI/BSI y fórmulas propias), cambio entre fechas y composiciones de color."
     auth: { type: bearer, secret_ref: env:IMAGERY_MCP_API_KEY }
     conformance: G2
     trust: trusted   # servicio propio del despliegue; los de terceros quedan `untrusted` (por defecto)
     tools: { allow: ["imagery_*"] }
     policy: { default_risk: compute, timeout_s: 180, max_result_mb: 20 }   # WorldPop: 1.ª descarga del año ~90 s
-    tiles: { prefixes: ["/tiles/", "/tiles-diff/", "/tiles-rgb/", "/tiles-band/", "/tiles-dem/"] }
+    tiles: { prefixes: ["/tiles/", "/tiles-diff/", "/tiles-rgb/", "/tiles-band/", "/tiles-dem/", "/tiles-res/"] }
     recursos: { prefixes: ["/resultados/"] }   # la cuadrícula del mundo: GeoJSON servido por el propio servidor
 
   # ArcGIS (F5, T5.2; servicio arcgis-mcp del compose): buscar en ArcGIS Hub, describir servicios y

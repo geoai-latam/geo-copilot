@@ -1,0 +1,145 @@
+"""LIENZO de resultados ráster: lo que el servicio CALCULA (fórmula libre, compuestos sin nubes,
+embeddings, quemas, inundación…) no es una banda de una escena del catálogo, así que no lo pueden
+servir las teselas por escena. Se guarda como GeoTIFF (float32, NaN = sin dato) con TTL y se sirve
+como teselas XYZ:
+
+    /tiles-res/{id}/{z}/{x}/{y}.png?rescale=lo,hi&colormap=nombre
+
+El id es un uuid opaco (no se adivina el de otro) y la ruta exige el mismo Bearer que las tools.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import tempfile
+import threading
+import time
+import uuid
+from collections import OrderedDict
+from typing import Any
+
+import numpy as np
+
+TTL_S = 6 * 3600
+DIR = os.environ.get("IMAGERY_LIENZO_DIR") or os.path.join(tempfile.gettempdir(), "imagery-lienzo")
+PREFIJO = "/tiles-res/"
+_ID = re.compile(r"^[0-9a-f]{32}$")
+#: Rampas admitidas (de rio-tiler). Las categóricas se leen con vecino más próximo.
+COLORMAPS = ("rdylgn", "rdylgn_r", "rdbu", "rdbu_r", "viridis", "magma", "greys", "ylorrd", "blues",
+             "reds", "spectral", "tab10")
+CATEGORICAS = ("tab10",)
+_candado = threading.Lock()
+
+
+def guardar(data: np.ndarray, transform: Any, crs: Any) -> str:
+    """Guarda el ráster (2D) y devuelve su id. NaN = sin dato (transparente en las teselas)."""
+    import rasterio
+
+    os.makedirs(DIR, exist_ok=True)
+    _purgar()
+    ident = uuid.uuid4().hex
+    arr = np.asarray(data, dtype="float32")
+    perfil = {"driver": "GTiff", "height": arr.shape[0], "width": arr.shape[1], "count": 1,
+              "dtype": "float32", "crs": crs, "transform": transform, "nodata": float("nan"),
+              "compress": "deflate"}
+    if min(arr.shape) >= 256:
+        perfil.update(tiled=True, blockxsize=256, blockysize=256)
+    with rasterio.open(ruta_de(ident), "w", **perfil) as dst:
+        dst.write(arr, 1)
+        niveles = [f for f in (2, 4, 8, 16) if max(arr.shape) // f >= 256]
+        if niveles:
+            dst.build_overviews(niveles, rasterio.enums.Resampling.average)
+    return ident
+
+
+def ruta_de(ident: str) -> str:
+    return os.path.join(DIR, f"{ident}.tif")
+
+
+def _purgar() -> None:
+    with _candado:
+        limite = time.time() - TTL_S
+        for nombre in os.listdir(DIR):
+            try:
+                if os.path.getmtime(os.path.join(DIR, nombre)) < limite:
+                    os.remove(os.path.join(DIR, nombre))
+            except OSError:
+                continue
+
+
+def url_teselas(ident: str, rescale: tuple[float, float], colormap: str) -> str:
+    return f"{PREFIJO}{ident}/{{z}}/{{x}}/{{y}}.png?rescale={rescale[0]:g},{rescale[1]:g}&colormap={colormap}"
+
+
+def parse_ruta(path: str) -> tuple[str, int, int, int] | None:
+    """``/tiles-res/{id}/{z}/{x}/{y}.png`` → (id, z, x, y)."""
+    if not path.startswith(PREFIJO):
+        return None
+    partes = path[len(PREFIJO):].split("/")
+    if len(partes) != 4 or not _ID.match(partes[0]) or not partes[3].endswith(".png"):
+        return None
+    try:
+        z, x, y = int(partes[1]), int(partes[2]), int(partes[3][:-4])
+    except ValueError:
+        return None
+    return (partes[0], z, x, y) if 0 <= z <= 22 and 0 <= x < 2 ** z and 0 <= y < 2 ** z else None
+
+
+def colormap_de(scope: dict) -> str:
+    from urllib.parse import parse_qs
+
+    nombre = (parse_qs(scope.get("query_string", b"").decode()).get("colormap") or ["viridis"])[0]
+    return nombre if nombre in COLORMAPS else "viridis"
+
+
+class LienzoTiles:
+    """Teselas PNG de los resultados guardados, con caché LRU propia."""
+
+    def __init__(self, capacidad: int = 512):
+        self._cache: OrderedDict[str, bytes] = OrderedDict()
+        self._capacidad = capacidad
+        self._lock = threading.Lock()
+
+    def render(self, ident: str, z: int, x: int, y: int, rescale: tuple[float, float], colormap: str) -> bytes:
+        """KeyError si el resultado no existe (venció el TTL o nunca existió)."""
+        key = f"{ident}/{z}/{x}/{y}/{rescale[0]:g}_{rescale[1]:g}/{colormap}"
+        with self._lock:
+            if key in self._cache:
+                self._cache.move_to_end(key)
+                return self._cache[key]
+        if not os.path.isfile(ruta_de(ident)):
+            raise KeyError(ident)
+        png = self._pintar(ident, z, x, y, rescale, colormap)
+        with self._lock:
+            self._cache[key] = png
+            while len(self._cache) > self._capacidad:
+                self._cache.popitem(last=False)
+        return png
+
+    @staticmethod
+    def _pintar(ident: str, z: int, x: int, y: int, rescale: tuple[float, float], colormap: str) -> bytes:
+        from rio_tiler.colormap import cmap
+        from rio_tiler.errors import TileOutsideBounds
+        from rio_tiler.io import Reader
+        from rio_tiler.models import ImageData
+
+        from imagery_mcp.tiles_render import _TRANSPARENT_PNG
+
+        metodo = "nearest" if colormap in CATEGORICAS else "bilinear"
+        try:
+            with Reader(ruta_de(ident)) as src:
+                img = src.tile(x, y, z, tilesize=256, resampling_method=metodo)
+        except TileOutsideBounds:
+            return _TRANSPARENT_PNG
+        valores = img.data[0].astype("float64")
+        valido = (img.mask != 0) & np.isfinite(valores)
+        if not valido.any():
+            return _TRANSPARENT_PNG
+        lo, hi = rescale
+        if colormap in CATEGORICAS:   # clases 0..9 tal cual: cada una su color
+            gris = np.clip(np.nan_to_num(valores), 0, 255).astype("uint8")
+        else:
+            gris = (np.clip((np.nan_to_num(valores) - lo) / max(1e-9, hi - lo), 0, 1) * 255).astype("uint8")
+        return ImageData(np.ma.MaskedArray(gris[None], mask=~valido[None])).render(
+            img_format="PNG", colormap=cmap.get(colormap))

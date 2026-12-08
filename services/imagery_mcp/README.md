@@ -8,7 +8,8 @@ roadmap GEO_COPILOT). Spec completo: `docs/SPEC_C3_IMAGERY_MCP_2026-07-19.md`.
   Earth Search es de pago por el solicitante). Proveedor default **Planetary Computer**
   (Azure, ~20× más rápido desde la red del despliegue); `earth-search` como alternativa
   (`IMAGERY_PROVIDER`). La firma SAS de PC va por cuenta/contenedor de almacenamiento.
-- **Índices** (T5.5): NDVI (vegetación), NDWI (agua), NDBI (construido) y NDMI (humedad), todos
+- **Índices** (T5.5): NDVI (vegetación), NDWI (agua), NDBI (construido), NDMI (humedad), NBR (quemas) y
+  MNDWI (agua, mejor con sedimento), todos
   `(a − b) / (a + b)` con el MISMO cálculo, factor de reflectancia y máscara de nubes (SCL en
   Sentinel-2; bits 1–4 de `qa_pixel` en Landsat). Si las bandas tienen resolución distinta
   (SWIR 20 m en Sentinel-2) la segunda se reamostrea a la grilla de la primera.
@@ -28,6 +29,7 @@ roadmap GEO_COPILOT). Spec completo: `docs/SPEC_C3_IMAGERY_MCP_2026-07-19.md`.
 | `imagery_change` | compute | Δ NDVI entre 2 fechas + hechos (% píxeles ±0.1) + `tiles` |
 | `imagery_zonal_stats` | compute | índice por feature (`<índice>_mean`…; `index`, `collection`) |
 | `imagery_composite` | compute | imagen en color RGB (`combo`: true_color / false_color / agriculture / swir) + `tiles` |
+| `imagery_band_math` | compute | índice por fórmula: recetas `evi`/`savi`/`bsi` o `expression` propia (AST de lista blanca, nunca `eval`) + capa `/tiles-res/` |
 
 ## Teselas (contrato de la capa visual)
 
@@ -35,6 +37,8 @@ Las tools que producen una capa visual (`ndvi`, `change`, `composite`) devuelven
 bloque `tiles` con una `url_template` **relativa al host del servicio** (p.ej.
 `/tiles/{scene}/{z}/{x}/{y}.png?rescale=lo,hi`). El consumidor la sirve así:
 
+- **Resultados calculados** (fórmula y, en adelante, compuestos, embeddings, quemas…): se guardan como
+  GeoTIFF con TTL de 6 h (`IMAGERY_LIENZO_DIR`) y se sirven en `/tiles-res/{id}/{z}/{x}/{y}.png?rescale=lo,hi&colormap=`.
 - **Endpoints** (GET, PNG, cacheable): `/tiles/{scene}/{z}/{x}/{y}.png` (índice; `&index=` y
   `&collection=` si no es NDVI de Sentinel-2),
   `/tiles-diff/{a}/{b}/{z}/{x}/{y}.png` (cambio), `/tiles-rgb/{scene}/{combo}/{z}/{x}/{y}.png` (RGB).

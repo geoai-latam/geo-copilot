@@ -22,6 +22,7 @@ KNOWN_SCOPES = frozenset({SCOPE_READ, SCOPE_COMPUTE})
 TOOL_SCOPES: dict[str, str] = {
     "imagery_search_scenes": SCOPE_READ,
     "imagery_ndvi": SCOPE_COMPUTE,
+    "imagery_band_math": SCOPE_COMPUTE,
     "imagery_change": SCOPE_COMPUTE,
     "imagery_zonal_stats": SCOPE_COMPUTE,
     "imagery_composite": SCOPE_COMPUTE,
