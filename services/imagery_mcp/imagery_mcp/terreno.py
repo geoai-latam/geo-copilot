@@ -137,7 +137,6 @@ def leer_zona(bbox: tuple[float, float, float, float], max_px: int = MAX_PX):
 
 def mascara_aoi(aoi_geojson: dict, forma: tuple[int, int], transform) -> np.ndarray:
     """True dentro del área (si es un polígono); un punto o una línea miden su recuadro."""
-    from rasterio.features import geometry_mask
 
     geoms = []
     if aoi_geojson.get("type") == "FeatureCollection":
@@ -149,7 +148,9 @@ def mascara_aoi(aoi_geojson: dict, forma: tuple[int, int], transform) -> np.ndar
     poligonos = [g for g in geoms if g and g.get("type") in ("Polygon", "MultiPolygon")]
     if not poligonos:
         return np.ones(forma, dtype=bool)
-    return geometry_mask(poligonos, out_shape=forma, transform=transform, invert=True, all_touched=True)
+    from imagery_mcp.aoi import mascara_area
+
+    return mascara_area(poligonos, forma, transform)
 
 
 def _pct(v: np.ndarray, q: float) -> float:

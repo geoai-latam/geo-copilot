@@ -33,7 +33,7 @@ def falso(monkeypatch, tmp_path):
         h = np.zeros((alto, ancho), "uint8")
         h[:, : ancho // 2] = 25          # mitad bosque alto
         h[: alto // 4, ancho // 2:] = 3  # un cuarto de la otra mitad arbustos
-        h[-1, :] = dosel.NODATA          # una fila sin dato
+        h[alto // 2, :] = dosel.NODATA      # una fila sin dato, dentro del AOI (el borde ya no cuenta entero)
         return {"altura": h, "transform": tr, "alto": alto, "ancho": ancho, "quadkeys": ["x"], "teselas_leidas": 1}
 
     monkeypatch.setattr(dosel, "leer", leer)

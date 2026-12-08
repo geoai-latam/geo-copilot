@@ -113,7 +113,6 @@ def ha_por_fila(tr: Any, alto: int) -> np.ndarray:
 
 
 def _mascara(aoi: dict, tr: Any, forma: tuple[int, int]) -> np.ndarray:
-    from rasterio.features import geometry_mask
     from rasterio.warp import transform_geom
 
     from imagery_mcp.aoi import geometrias
@@ -123,7 +122,9 @@ def _mascara(aoi: dict, tr: Any, forma: tuple[int, int]) -> np.ndarray:
                  if g.get("type") in ("Polygon", "MultiPolygon")]
     if not poligonos:
         return np.ones(forma, dtype=bool)
-    return geometry_mask(poligonos, out_shape=forma, transform=tr, invert=True, all_touched=True)
+    from imagery_mcp.aoi import mascara_area
+
+    return mascara_area(poligonos, forma, tr)
 
 
 def _clases(h: np.ndarray, ha: np.ndarray) -> list[dict]:

@@ -136,6 +136,18 @@ def geometrias(geojson: dict) -> list[dict]:
     return [geojson]
 
 
+def mascara_area(poligonos: list, forma, transform):
+    """True en los píxeles cuyo CENTRO cae en los polígonos: así se mide un área sin sesgo. Con
+    all_touched cada píxel del borde contaba entero y el área salía SIEMPRE inflada (piloto EUDR
+    2026-12-08: +1 % a +19 % frente al catastro en 30 predios, más en los pequeños). Un polígono
+    menor que un píxel no cubre ningún centro: entonces sí cuentan los que toca."""
+    from rasterio.features import geometry_mask
+
+    m = geometry_mask(poligonos, out_shape=forma, transform=transform, invert=True, all_touched=False)
+    return m if m.any() else geometry_mask(poligonos, out_shape=forma, transform=transform, invert=True,
+                                           all_touched=True)
+
+
 def dentro_del_aoi(forma, aoi_geojson: dict, transform, crs):
     """True dentro del POLÍGONO del AOI en una rejilla (un punto o una línea: todo True)."""
     import numpy as np

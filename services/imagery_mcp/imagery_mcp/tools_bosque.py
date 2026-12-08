@@ -14,7 +14,14 @@ from imagery_mcp.bosque_chequeo import run_forest_check
 def _filas(r: dict) -> list[dict]:
     filas = []
     if r.get("jrc_gfc2020"):
-        filas.append({"fuente": "JRC GFC2020", "indicador": "bosque 2020", "ha": r["jrc_gfc2020"]["bosque_2020_ha"]})
+        j = r["jrc_gfc2020"]
+        filas.append({"fuente": "JRC GFC2020", "indicador": "bosque 2020", "ha": j["bosque_2020_ha"]})
+        for clave, indicador in (("perdida_hansen", "pérdida Hansen después del corte DENTRO de ese bosque"),
+                                 ("deforestacion_tmf", "deforestación TMF después del corte DENTRO de ese bosque")):
+            por_anio = j.get(f"{clave}_despues_del_corte_en_este_bosque_ha_por_anio")
+            if por_anio is not None:
+                filas.append({"fuente": "JRC GFC2020 × " + clave.split("_")[1].upper(), "indicador": indicador,
+                              "ha": round(sum(por_anio.values()), 2)})
     h = r.get("hansen")
     if h:
         filas.append({"fuente": f"Hansen (dosel ≥ {h['umbral_dosel_pct']} %)", "indicador": "bosque al corte",
@@ -55,8 +62,9 @@ def registrar(mcp, wrap, limits) -> None:
         con TRES fuentes globales cruzadas en la misma rejilla: JRC GFC2020 (el mapa de referencia de la
         Comisión Europea, 10 m), Hansen/UMD v1.13 (dosel 2000 y año de pérdida 2001–2025, 30 m; umbral de dosel
         `tree_cover_threshold`, 10 % = definición FAO) y JRC TMF (bosque húmedo tropical, deforestación y
-        degradación por año). Devuelve hectáreas por fuente, pérdida por año después del corte, acuerdo
-        JRC–Hansen, fuentes y licencias, y un mapa. Son HECHOS: no dice si se cumple la EUDR; las alertas en
+        degradación por año). Devuelve hectáreas por fuente, pérdida por año después del corte, la pérdida DENTRO del
+        bosque JRC 2020 (la cifra relevante para la EUDR: Hansen solo confunde palma o café con sombrío con
+        bosque), acuerdo JRC–Hansen, fuentes y licencias, y un mapa. Son HECHOS: no dice si se cumple la EUDR; las alertas en
         curso (GLAD/RADD/GFW) están en Terrnova."""
         return resultado(wrap(run_forest_check, aoi_geojson, limits, cutoff_date=cutoff_date,
                               tree_cover_threshold=int(tree_cover_threshold)))

@@ -62,13 +62,21 @@ def _tmf(c: dict, dentro: np.ndarray, ha_px: np.ndarray, corte: int) -> dict | N
     return out
 
 
-def _resumen_jrc(c: dict, dentro: np.ndarray, ha_px: np.ndarray, hansen: dict | None) -> tuple[dict | None, Any]:
+def _resumen_jrc(c: dict, dentro: np.ndarray, ha_px: np.ndarray, hansen: dict | None,
+                 corte: int) -> tuple[dict | None, Any]:
     if c["jrc"] is None:
         return None, None
     jrc = dentro & (c["jrc"] == 1)
     res: dict[str, Any] = {"bosque_2020_ha": _ha(jrc, ha_px)}
+    if c.get("tmf_defo") is not None:
+        res["deforestacion_tmf_despues_del_corte_en_este_bosque_ha_por_anio"] = _por_anio(
+            c["tmf_defo"].astype(int), jrc, ha_px, corte + 1)
     if hansen is not None:
         anio, b_h = hansen["_anio"], hansen["_bosque_corte"]
+        # LA cifra de la EUDR: pérdida posterior al corte DENTRO del bosque del mapa de referencia. La pérdida
+        # Hansen sola confunde plantaciones (palma, café con sombrío) con bosque: piloto de 30 predios,
+        # Puerto Wilches 142 ha de «pérdida» Hansen con 2,8 ha de bosque JRC
+        res["perdida_hansen_despues_del_corte_en_este_bosque_ha_por_anio"] = _por_anio(anio, jrc, ha_px, corte + 1)
         res["acuerdo_con_hansen"] = {"bosque_en_ambas_ha": _ha(jrc & b_h, ha_px),
                                      "solo_jrc_ha": _ha(jrc & ~b_h, ha_px), "solo_hansen_ha": _ha(~jrc & b_h & dentro, ha_px)}
     return res, jrc
@@ -110,7 +118,7 @@ def run_forest_check(aoi_geojson: dict, limits: Any, *, cutoff_date: str = "2020
     dentro = _mascara_aoi(aoi_geojson, tr, alto, ancho)
     ha_px = np.broadcast_to(bosque.ha_por_pixel(tr, alto), (alto, ancho))
     hansen = _hansen(c, dentro, ha_px, corte, int(tree_cover_threshold))
-    jrc, mascara_jrc = _resumen_jrc(c, dentro, ha_px, hansen)
+    jrc, mascara_jrc = _resumen_jrc(c, dentro, ha_px, hansen, corte)
     tmf = _tmf(c, dentro, ha_px, corte)
     ident = lienzo.guardar(_mapa(dentro, mascara_jrc, hansen, corte), tr, "EPSG:4326", categorica=True)
     return {
