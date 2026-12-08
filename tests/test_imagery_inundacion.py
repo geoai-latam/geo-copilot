@@ -172,3 +172,22 @@ def test_se_mide_el_poligono_no_su_recuadro(radar):
     # la inundación nueva (columnas 5–19) y el río (0–4) quedan en la mitad oeste: fuera del polígono
     assert r["ha"]["inundacion_nueva"] == 0.0 and r["ha"]["agua_permanente"] == 0.0
     assert r["ha"]["agua_que_se_retiro"] == pytest.approx(1.0, abs=0.05)   # la ciénaga (30–39) sí está dentro
+
+
+def test_entrega_la_sensibilidad_al_umbral(radar):
+    """La cifra puede triplicarse según el umbral: se entrega el rango con −15 y −18 dB."""
+    r = inundacion.run_flood(AOI, Limits(), event_date="2021-08-27")
+    s = r["sensibilidad_al_umbral"]
+    assert {x["umbral_agua_db"] for x in s} <= {-15.0, -18.0} and s
+    assert all(abs(x["umbral_agua_db"] - r["umbral_agua_db"]) >= 0.5 for x in s)
+    assert all(x["inundacion_nueva_ha"] >= 0 and x["agua_permanente_ha"] >= 0 for x in s)
+    assert "RANGO" in r["sensibilidad_significa"]
+
+
+def test_un_umbral_mas_bajo_nunca_da_mas_agua():
+    a = np.linspace(-30, -5, 100, dtype="float32").reshape(10, 10)
+    d = a - 5
+    pend = np.zeros_like(a)
+    dentro = np.ones(a.shape, bool)
+    s = inundacion._sensibilidad(a, d, -12.0, pend, None, dentro, 1.0)
+    assert s[0]["agua_permanente_ha"] >= s[1]["agua_permanente_ha"]   # −15 ≥ −18
