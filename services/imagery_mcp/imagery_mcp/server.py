@@ -30,6 +30,7 @@ from mcp.types import ToolAnnotations
 from imagery_mcp import georesult as gr
 from imagery_mcp import (
     tools_bandmath,
+    tools_bosque,
     tools_compuesto,
     tools_embeddings,
     tools_globales,
@@ -438,6 +439,7 @@ tools_quemas.registrar(mcp, _wrap, provider, settings.limits)
 tools_vista_previa.registrar(mcp, _wrap, provider, settings.limits)
 tools_embeddings.registrar(mcp, _wrap, settings.limits)
 tools_inundacion.registrar(mcp, _wrap, settings.limits)
+tools_bosque.registrar(mcp, _wrap, settings.limits)
 
 
 # ---------------------------------------------------------------------------
