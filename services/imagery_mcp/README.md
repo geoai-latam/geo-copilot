@@ -38,6 +38,7 @@ roadmap GEO_COPILOT). Spec completo: `docs/SPEC_C3_IMAGERY_MCP_2026-07-19.md`.
 | `imagery_embeddings_similar` | compute | AlphaEarth (Google DeepMind, CC BY 4.0, 2017–2025): lugares parecidos a un ejemplo, ha por umbral de similitud |
 | `imagery_embeddings_change` | compute | AlphaEarth: cambio entre dos años (1 − coseno del mismo píxel), ha por umbral, sin nubes ni estación |
 | `imagery_embeddings_classify` | compute | AlphaEarth: clasificación con pocos puntos (k vecinos), ha por clase y exactitud dejar-uno-fuera |
+| `imagery_flood_sar` | compute | inundación por radar S1 (misma órbita, todos los cortes de la pasada, Otsu o umbral pedido, laderas >5° fuera): ha nueva / permanente / retirada + capa |
 
 ## Teselas (contrato de la capa visual)
 

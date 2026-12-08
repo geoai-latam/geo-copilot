@@ -33,6 +33,7 @@ from imagery_mcp import (
     tools_compuesto,
     tools_embeddings,
     tools_globales,
+    tools_inundacion,
     tools_pares,
     tools_quemas,
     tools_series,
@@ -436,6 +437,7 @@ tools_compuesto.registrar(mcp, _wrap, provider, settings.limits)
 tools_quemas.registrar(mcp, _wrap, provider, settings.limits)
 tools_vista_previa.registrar(mcp, _wrap, provider, settings.limits)
 tools_embeddings.registrar(mcp, _wrap, settings.limits)
+tools_inundacion.registrar(mcp, _wrap, settings.limits)
 
 
 # ---------------------------------------------------------------------------

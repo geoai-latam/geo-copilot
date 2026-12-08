@@ -33,9 +33,11 @@ def _firmar(href: str) -> str:
 
 
 def escenas(bbox: tuple[float, float, float, float], desde: str, hasta: str) -> list[dict[str, Any]]:
-    """Escenas que cubren el CENTRO de la zona, de la más reciente a la más antigua."""
-    cx, cy = (bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2
-    cuerpo = {"collections": [COLECCION], "intersects": {"type": "Point", "coordinates": [cx, cy]},
+    """Escenas que TOCAN la zona (antes solo su centro: una escena que cubría casi toda la zona pero no
+    el centro no salía), de la más reciente a la más antigua."""
+    from imagery_mcp.aoi import bbox_polygon
+
+    cuerpo = {"collections": [COLECCION], "intersects": bbox_polygon(bbox),
               "datetime": f"{desde}/{hasta}", "limit": 50, "sortby": [{"field": "datetime", "direction": "desc"}]}
     import httpx
 
