@@ -42,7 +42,8 @@ def registrar(mcp, wrap, limits) -> None:
         suelo desnudo o agua; separa lo que cae en un cauce histórico (JRC Global Surface Water), que puede ser el río
         moviendo sus barras o minería aluvial. Opcional: `example_geojson` (polígono de una mina conocida dentro del AOI) para
         marcar lo que se le parece. Devuelve ha, cobertura final del cambio, los parches mayores con
-        coordenadas y un mapa. Son INDICIOS, no acusaciones: cruza cada parche con los títulos y solicitudes de
+        coordenadas y un mapa. En zonas urbanas o de expansión también marca OBRAS (bodegas, urbanizaciones):
+        míralas con imagery_preview. Son INDICIOS, no acusaciones: cruza cada parche con los títulos y solicitudes de
         la ANM y licencias ANLA (Terrnova) antes de concluir nada."""
         return resultado(wrap(run_mining_signals, aoi_geojson, limits, year_a=int(year_a), year_b=int(year_b),
                               change_threshold=float(change_threshold), example_geojson=example_geojson,
