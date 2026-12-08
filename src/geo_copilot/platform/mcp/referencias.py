@@ -379,7 +379,8 @@ def _referencias_validas(working: dict) -> str:
     capas += [f"`{lyr['id']}` (la extensión de la imagen «{lyr.get('name', '')}»)" for lyr in (mc.get("layers") or [])
               if lyr.get("id") and not str(lyr.get("kind") or "vector").startswith("vector") and lyr.get("bbox")]
     refs += capas[:8]
-    return ", ".join(refs) + ". No escribas geometría a mano."
+    return (", ".join(refs) + ". No escribas geometría a mano; si el usuario dio coordenadas, pásalas como texto: "
+            "«lon, lat» (un punto) o «minx, miny, maxx, maxy» (un rectángulo).")
 
 
 _NUMERO = r"\s*(-?\d+(?:\.\d+)?)\s*"
@@ -394,6 +395,20 @@ def _bbox_escrito(valor: str) -> list[float] | None:
     x1, y1, x2, y2 = (float(v) for v in m.groups())
     if -180 <= x1 < x2 <= 180 and -90 <= y1 < y2 <= 90:
         return [x1, y1, x2, y2]
+    return None
+
+
+_PUNTO_TEXTO = re.compile(r"\(?" + ",".join([_NUMERO] * 2) + r"\)?")
+
+
+def _punto_escrito(valor: str) -> dict[str, Any] | None:
+    """Un Point si el texto son exactamente dos números «lon, lat» válidos (lo que escribió el usuario)."""
+    m = _PUNTO_TEXTO.fullmatch(valor.strip())
+    if not m:
+        return None
+    lon, lat = (float(v) for v in m.groups())
+    if -180 <= lon <= 180 and -90 <= lat <= 90 and not (abs(lon) <= 90 and abs(lat) > 90):
+        return {"type": "Point", "coordinates": [lon, lat]}
     return None
 
 
@@ -453,6 +468,12 @@ async def _resolver_geo(est: EstadoTool, working: dict, args: dict) -> tuple[dic
             # «-74.23,4.46,-74.0,4.84»; se trataba como referencia de capa, se rechazaba y se le
             # pedía al usuario dibujarlo. Cuatro números SON un bbox: no hay que inventar nada.
             salida[nombre] = numeros
+            continue
+        if "geometry" in acepta and (punto := _punto_escrito(valor)) is not None:
+            # 2026-12-08 (imagery_preview): «mira 1 km alrededor de -76.528, 1.030». El LLM no puede escribir
+            # geometría, `punto` es solo el clic del mapa, y el mini terminaba pidiendo marcarlo. Dos números
+            # que dio el usuario SON un punto, como cuatro son un bbox.
+            salida[nombre] = punto
             continue
         try:
             fc = await _geojson_de_referencia(valor, working)
