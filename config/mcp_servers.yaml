@@ -12,12 +12,11 @@
 # pequeños de uso general: los datos del usuario, el geocodificador); el resto se activa con find_tools.
 
 servers:
-  # Imagery satelital Sentinel-2/Landsat (servicio imagery-mcp del compose): índices
-  # (NDVI/NDWI/NDBI/NDMI), cambio entre fechas, índices por feature, color real/falso color. Primer servidor que
-  # entra por el hub genérico: el núcleo ya no tiene código propio de imagery.
+  # Imagery satelital y capas globales (servicio imagery-mcp del compose; tools en services/imagery_mcp/README.md).
+  # Primer servidor que entra por el hub genérico: el núcleo ya no tiene código propio de imagery.
   - id: imagery
     url: http://imagery-mcp:9100/mcp
-    description: "Imagery satelital Sentinel-2 / Landsat: índices espectrales de una zona o por feature (NDVI vegetación, NDWI/MNDWI agua, NDBI construido, NDMI humedad, NBR quemas; EVI/SAVI/BSI y fórmulas propias), cambio entre fechas y composiciones de color."
+    description: "Imágenes de satélite y capas globales medidas sobre un área: índices Sentinel-2/Landsat (NDVI, NDWI, NBR, EVI… y fórmulas propias), cambio entre fechas, series de tiempo, compuestos sin nubes, vista previa para ver la imagen, severidad de quemas (dNBR), inundaciones con radar Sentinel-1, relieve y cuencas, embeddings AlphaEarth (zonas parecidas, cambio, clasificación), bosque 2020 y pérdida (JRC/Hansen/TMF, EUDR), altura del dosel, crecimiento urbano (GHSL) e indicios de minería. Devuelve cifras con su fuente, nunca veredictos."
     auth: { type: bearer, secret_ref: env:IMAGERY_MCP_API_KEY }
     conformance: G2
     trust: trusted   # servicio propio del despliegue; los de terceros quedan `untrusted` (por defecto)

@@ -13,6 +13,7 @@ from geo_copilot.platform.capabilities import ToolOutcome
 from geo_copilot.platform.mcp.config import ServerConfig
 from geo_copilot.platform.mcp.connection import McpConnection, McpError
 from geo_copilot.platform.mcp.fuera_de_zona import Zona
+from geo_copilot.platform.mcp.imagenes import imagenes_de, nota, vision_activa
 from geo_copilot.platform.mcp.materializar import _materializar
 from geo_copilot.platform.mcp.observacion_tope import repartir
 from geo_copilot.platform.mcp.paginar import PlanDePaginas, completar, preparar
@@ -217,15 +218,24 @@ async def _llamar(hub: McpHub, con: McpConnection, cfg: ServerConfig, tool: str,
         res = await con.call_tool(tool, args)
     except McpError as exc:
         return ToolOutcome(str(exc), success=False)
+    imagenes = imagenes_de(res.content) if vision_activa() else []
+    out = await _interpretar(res, con, cfg, tool, working, args, decl=decl, titulo=titulo, puestos=puestos,
+                             paginas=paginas, zonas=zonas, adjuntas=len(imagenes))
+    if imagenes and out.success:
+        out.images = imagenes
+    return out
 
+
+async def _interpretar(res: Any, con: McpConnection, cfg: ServerConfig, tool: str, working: dict, args: dict, *,
+                       decl: dict | None, titulo: str | None, puestos: set[tuple] | None,
+                       paginas: PlanDePaginas | None, zonas: list[Zona] | None, adjuntas: int) -> ToolOutcome:
     textos = [getattr(c, "text", "") for c in (res.content or []) if getattr(c, "text", None)]
-    # Imágenes, audio o recursos no se muestran al LLM: que lo SEPA (antes un resultado solo-imagen
-    # era un «éxito» vacío).
+    # Imágenes, audio o recursos: el LLM ve las imágenes (si tiene visión) y SABE de lo demás (antes un
+    # resultado solo-imagen era un «éxito» vacío).
     otros = [str(getattr(c, "mimeType", None) or getattr(c, "type", "?"))
              for c in (res.content or []) if not getattr(c, "text", None)]
     if otros:
-        textos.append(f"[el servicio devolvió además {len(otros)} contenido(s) no textual(es) "
-                      f"({', '.join(sorted(set(otros)))}) que aquí no se muestran]")
+        textos.append(nota(otros, adjuntas))
     if res.isError:
         pista = ""
         if getattr(cfg, "adapter", None) == "tabular_geo":
