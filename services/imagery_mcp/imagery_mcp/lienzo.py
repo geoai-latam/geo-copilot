@@ -32,9 +32,10 @@ CATEGORICAS = ("tab10",)
 _candado = threading.Lock()
 
 
-def guardar(data: np.ndarray, transform: Any, crs: Any) -> str:
+def guardar(data: np.ndarray, transform: Any, crs: Any, categorica: bool = False) -> str:
     """Guarda el ráster (2D, o (3, H, W) para color: se pinta con colormap="rgb") y devuelve su id.
-    NaN = sin dato (transparente en las teselas)."""
+    NaN = sin dato (transparente en las teselas). `categorica`: clases (no promediables) → overviews
+    por MODA; promediadas mezclaban clases y teñían todo de una al alejarse."""
     import rasterio
 
     os.makedirs(DIR, exist_ok=True)
@@ -42,16 +43,20 @@ def guardar(data: np.ndarray, transform: Any, crs: Any) -> str:
     ident = uuid.uuid4().hex
     arr = np.asarray(data, dtype="float32")
     arr = arr if arr.ndim == 3 else arr[None]
+    tipo, nodata = "float32", float("nan")
+    if categorica:   # uint8 con nodata 255: la MODA de GDAL no respeta un nodata NaN (devolvía 0)
+        arr = np.where(np.isfinite(arr), arr, 255).astype("uint8")
+        tipo, nodata = "uint8", 255
     perfil = {"driver": "GTiff", "height": arr.shape[1], "width": arr.shape[2], "count": arr.shape[0],
-              "dtype": "float32", "crs": crs, "transform": transform, "nodata": float("nan"),
-              "compress": "deflate"}
+              "dtype": tipo, "crs": crs, "transform": transform, "nodata": nodata, "compress": "deflate"}
     if min(arr.shape[1:]) >= 256:
         perfil.update(tiled=True, blockxsize=256, blockysize=256)
     with rasterio.open(ruta_de(ident), "w", **perfil) as dst:
         dst.write(arr)
         niveles = [f for f in (2, 4, 8, 16) if max(arr.shape[1:]) // f >= 256]
         if niveles:
-            dst.build_overviews(niveles, rasterio.enums.Resampling.average)
+            metodo = rasterio.enums.Resampling.mode if categorica else rasterio.enums.Resampling.average
+            dst.build_overviews(niveles, metodo)
     return ident
 
 
@@ -143,8 +148,8 @@ class LienzoTiles:
             rgb = (np.clip((np.nan_to_num(valores) - lo) / max(1e-9, hi - lo), 0, 1) * 255).astype("uint8")
             return ImageData(np.ma.MaskedArray(rgb, mask=np.broadcast_to(~valido, rgb.shape))).render(img_format="PNG")
         valores = valores[0]
-        if colormap in CATEGORICAS:   # clases 0..9 tal cual: cada una su color
-            gris = np.clip(np.nan_to_num(valores), 0, 255).astype("uint8")
+        if colormap in CATEGORICAS:   # clase i → centro de su franja: tab10 reparte 10 colores en 256 entradas
+            gris = (np.clip(np.nan_to_num(valores), 0, 9) * 25.6 + 12.8).astype("uint8")
         else:
             gris = (np.clip((np.nan_to_num(valores) - lo) / max(1e-9, hi - lo), 0, 1) * 255).astype("uint8")
         return ImageData(np.ma.MaskedArray(gris[None], mask=~valido[None])).render(

@@ -49,7 +49,7 @@ def _mascara(geojson: dict, emb: Any) -> np.ndarray:
 
 
 def _capa(datos: np.ndarray, emb: Any, rango: tuple[float, float], colormap: str, bbox: Any) -> dict:
-    ident = lienzo.guardar(datos, emb.transform, emb.crs)
+    ident = lienzo.guardar(datos, emb.transform, emb.crs, categorica=colormap in lienzo.CATEGORICAS)
     plano = _eng().BandWindow(datos, emb.transform, emb.crs, bbox)
     return {"url_template": lienzo.url_teselas(ident, rango, colormap), "rescale": list(rango),
             "colormap": colormap, "bounds": _eng()._window_bounds4326(plano, bbox)}

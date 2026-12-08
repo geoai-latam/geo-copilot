@@ -167,3 +167,38 @@ def test_evi_fuera_de_dominio_se_descarta_y_se_declara():
     assert bandmath.fuera_de_dominio(datos, bandmath.RECETAS["evi"]["dominio"]) == 2
     assert np.isnan(datos[0, 1:]).all() and datos[0, 0] == 0.5
     assert bandmath.fuera_de_dominio(np.ones((1, 1), "float32") * 99, None) == 0
+
+
+def test_lienzo_categorico_no_mezcla_clases_al_alejarse(tmp_path, monkeypatch):
+    import rasterio
+    from rasterio.transform import from_origin
+
+    monkeypatch.setattr(lienzo, "DIR", str(tmp_path))
+    clases = np.full((1024, 1024), np.nan, "float32")
+    clases[::7, ::7] = 3.0                       # puntos sueltos de una clase sobre fondo sin dato
+    ident = lienzo.guardar(clases, from_origin(500000, 900000, 10, 10), "EPSG:32618", categorica=True)
+    with rasterio.open(lienzo.ruta_de(ident), overview_level=1) as src:
+        ov = src.read(1, masked=True)
+    assert set(np.unique(ov.compressed())) <= {3}   # nunca un valor intermedio ni un 0 inventado
+    png = lienzo.LienzoTiles().render(ident, 9, 140, 240, (0, 255), "tab10")
+    assert png[:4] == bytes([0x89]) + b"PNG"
+
+
+def test_categorias_tab10_tienen_colores_distintos(tmp_path, monkeypatch):
+    import io
+
+    from PIL import Image
+    from rasterio.transform import from_bounds
+
+    monkeypatch.setattr(lienzo, "DIR", str(tmp_path))
+    clases = np.zeros((64, 64), "float32")
+    clases[:, 16:32], clases[:, 32:48], clases[:, 48:] = 2, 3, np.nan
+    ident = lienzo.guardar(clases, from_bounds(-74.2, 4.5, -74.0, 4.7, 64, 64), "EPSG:4326", categorica=True)
+    import math
+
+    z, n = 11, 2 ** 11
+    x = int((-74.1 + 180) / 360 * n)
+    y = int((1 - math.asinh(math.tan(math.radians(4.6))) / math.pi) / 2 * n)
+    img = Image.open(io.BytesIO(lienzo.LienzoTiles().render(ident, z, x, y, (0, 255), "tab10"))).convert("RGBA")
+    colores = {c for _, c in img.getcolors(1 << 16) if c[3] == 255}
+    assert len(colores) == 3   # azul, verde y rojo; antes las clases 0–4 salían del mismo azul
