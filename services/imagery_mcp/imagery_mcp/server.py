@@ -28,7 +28,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 
 from imagery_mcp import georesult as gr
-from imagery_mcp import tools_bandmath, tools_globales, tools_terreno, vista
+from imagery_mcp import tools_bandmath, tools_globales, tools_pares, tools_terreno, vista
 from imagery_mcp.aoi import aoi_bbox, bbox_area_km2, rango_fechas
 from imagery_mcp.auth import KeyRing, RateLimiter
 from imagery_mcp.catalogo import ORDENES, Catalogo, CatalogoError, ConCatalogo
@@ -177,15 +177,18 @@ def imagery_change(
     date_b: str,
     window_days: int = 15,
     max_cloud_pct: float | None = None,
+    scene_a: str | None = None,
+    scene_b: str | None = None,
 ) -> dict[str, Any]:
     """Cambio de NDVI entre dos fechas ISO YYYY-MM-DD (busca la mejor escena a
-    ±window_days de cada una). Devuelve la capa de cambio (rojo = pérdida,
+    ±window_days de cada una, o usa `scene_a`/`scene_b` exactas, p. ej. el par que propone
+    imagery_find_pairs). Devuelve la capa de cambio (rojo = pérdida,
     verde = ganancia), estadísticas de la diferencia y hechos interpretables:
     % de píxeles con pérdida/ganancia fuerte (|Δ|>0.1), escenas usadas,
     reflectancia y descartes por escena."""
     return gr.change(_wrap(run_change, provider, aoi_geojson, date_a, date_b,
                            int(window_days), settings.limits, max_cloud_pct=max_cloud_pct,
-                           on_scene=tile_pool.register_scene))
+                           on_scene=tile_pool.register_scene, scene_a_id=scene_a, scene_b_id=scene_b))
 
 
 @mcp.tool(
@@ -416,6 +419,7 @@ def imagery_pixel(scene_id: str, point_geojson: dict) -> dict[str, Any]:
 tools_terreno.registrar(mcp, _wrap)
 tools_globales.registrar(mcp, _wrap)
 tools_bandmath.registrar(mcp, _wrap, provider, settings.limits)
+tools_pares.registrar(mcp, _wrap, provider, settings.limits)
 
 
 # ---------------------------------------------------------------------------
