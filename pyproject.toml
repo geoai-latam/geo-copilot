@@ -158,6 +158,10 @@ Homepage = "https://github.com/geoai-latam/GEO_COPILOT"
 Documentation = "https://github.com/geoai-latam/GEO_COPILOT#readme"
 Repository = "https://github.com/geoai-latam/GEO_COPILOT"
 
+# el extra [imagery] apunta al paquete de su repo por URL fijada (no está en PyPI)
+[tool.hatch.metadata]
+allow-direct-references = true
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/geo_copilot"]
 
