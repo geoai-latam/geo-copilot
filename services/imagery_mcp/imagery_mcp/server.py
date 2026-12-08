@@ -33,6 +33,7 @@ from imagery_mcp import (
     tools_compuesto,
     tools_globales,
     tools_pares,
+    tools_quemas,
     tools_series,
     tools_terreno,
     vista,
@@ -430,6 +431,7 @@ tools_bandmath.registrar(mcp, _wrap, provider, settings.limits)
 tools_pares.registrar(mcp, _wrap, provider, settings.limits)
 tools_series.registrar(mcp, _wrap, provider, settings.limits)
 tools_compuesto.registrar(mcp, _wrap, provider, settings.limits)
+tools_quemas.registrar(mcp, _wrap, provider, settings.limits)
 
 
 # ---------------------------------------------------------------------------
