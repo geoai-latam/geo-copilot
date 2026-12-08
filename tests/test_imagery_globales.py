@@ -89,3 +89,10 @@ def test_un_punto_mide_su_entorno_y_las_tools_tienen_scope():
     b = tools_globales._bbox({"type": "Point", "coordinates": [-74.05, 4.65]})
     assert b == pytest.approx((-74.055, 4.645, -74.045, 4.655))
     assert {"imagery_land_cover", "imagery_population", "imagery_sar"} <= set(auth.TOOL_SCOPES)
+
+
+def test_el_radar_lee_overviews_enteras_no_toda_la_escena():
+    """Un municipio de 30 km (3.000 px a 10 m) se leía a resolución completa y pasaba de 180 s."""
+    from imagery_mcp.radar import factor_de_lectura
+
+    assert [factor_de_lectura(n, 2000) for n in (800, 2000, 2100, 3000, 4100, 9000)] == [1, 1, 2, 2, 4, 8]
