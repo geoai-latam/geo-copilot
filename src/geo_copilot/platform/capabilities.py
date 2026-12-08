@@ -72,6 +72,8 @@ class ToolOutcome:
     #: Los argumentos tal como salieron cuando difieren de los del LLM (p. ej. los `argumentos_fijos`
     #: del servidor): la traza muestra estos, no los pedidos. None si son los mismos.
     args_enviados: dict | None = None
+    #: Imágenes que devolvió la tool ([{mime, data base64}]) para que un modelo con visión las mire.
+    images: list[dict] | None = None
 
 
 #: `executor(graph, estado_de_trabajo, args) -> ToolOutcome`

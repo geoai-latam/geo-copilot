@@ -393,7 +393,8 @@ class BucleReAct:
             return False
         await _al()._anunciar(session_id, name, "completed" if outcome.success else "failed")
         outcome = self._acumular(outcome, name, args)
-        self._responder_al_modelo(response, call, call_id, name, outcome.observation, omitidas)
+        self._responder_al_modelo(response, call, call_id, name, outcome.observation, omitidas,
+                                  imagenes=outcome.images)
         return True
 
     def _acumular(self, outcome: Any, name: str, args: dict) -> Any:
@@ -446,7 +447,7 @@ class BucleReAct:
         return outcome
 
     def _responder_al_modelo(self, response: Any, call: dict, call_id: str, name: str, observacion: str,
-                             omitidas: list[str]) -> None:
+                             omitidas: list[str], imagenes: list[dict] | None = None) -> None:
         """Round-trip NATIVO de tool (en vez del scratchpad de texto): el turno assistant lleva el
         tool_call y el turno role=tool la observación, con el MISMO id."""
         if omitidas:
@@ -462,7 +463,8 @@ class BucleReAct:
             role="assistant", content=response.content or "",
             tool_calls=[{"id": call_id, "function": call}],
             provider_blocks=_al()._bloques_de(response, call_id)))
-        self.messages.append(LLMMessage(role="tool", tool_call_id=call_id, name=name, content=observacion))
+        self.messages.append(LLMMessage(role="tool", tool_call_id=call_id, name=name, content=observacion,
+                                        images=imagenes))
         self.step += 1
 
     # ------------------------------------------------------------------ el cierre

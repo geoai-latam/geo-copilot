@@ -60,6 +60,17 @@ def test_una_capa_que_se_sale_dice_cuanto_de_su_area_y_cuantos_elementos():
                  'adentro: ws_overlay(dataset_a="ds_res", dataset_b="ds_1", mode="intersection")')
 
 
+def test_la_zona_puede_ser_una_featurecollection():
+    """El límite que da lugares-mcp es una FeatureCollection: `shape()` no la leía y la medida fallaba siempre."""
+    zona_fc = Zona("aoi_geojson", "ds_1", "la capa «Límite de Chía»", _fc(CHIA, props={"nombre": "Chía"}))
+    mitad = _rect(-74.05, 4.88, -73.95, 4.93)
+    m = medir(_fc(_rect(-74.08, 4.84, -74.05, 4.87), mitad), zona_fc)
+    assert m is not None and (m.salen, m.total) == (1, 2)
+    assert m.fraccion == pytest.approx(medir(_fc(_rect(-74.08, 4.84, -74.05, 4.87), mitad), ZONA).fraccion)
+    feature = Zona("aoi_geojson", "ds_1", "x", {"type": "Feature", "properties": {}, "geometry": CHIA})
+    assert medir(_fc(mitad), feature).salen == 1
+
+
 def test_una_capa_que_cabe_mide_cero():
     m = medir(_fc(_rect(-74.09, 4.83, -74.01, 4.91), _rect(-74.10, 4.82, -74.00, 4.92)), ZONA)
     # la misma caja con otros vértices: en la proyección sus lados difieren en milímetros (ruido numérico)

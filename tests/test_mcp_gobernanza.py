@@ -113,17 +113,24 @@ def test_las_instructions_de_un_servidor_no_confiable_no_entran_al_prompt():
 
 
 @pytest.mark.asyncio
-async def test_el_contenido_no_textual_se_dice():
+async def test_el_contenido_no_textual_se_dice(monkeypatch):
+    """Sin visión se dice que llegó y no se ve; con visión la imagen va al modelo (imagery_preview)."""
     cfg = _cfg("gob_img")
     res = SimpleNamespace(isError=False, structuredContent=None, content=[
-        SimpleNamespace(type="image", mimeType="image/png", data="...")])
+        SimpleNamespace(type="image", mimeType="image/png", data="iVBORw0KGgo=")])
 
     class _C:
         async def call_tool(self, *_a):
             return res
 
+    monkeypatch.setenv("LLM_VISION", "0")
     out = await _llamar(None, _C(), cfg, "foto", None, {}, {})  # type: ignore[arg-type]
     assert out.success and "no textual" in out.observation and "image/png" in out.observation
+    assert out.images is None
+    monkeypatch.setenv("LLM_VISION", "1")
+    out = await _llamar(None, _C(), cfg, "foto", None, {}, {})  # type: ignore[arg-type]
+    assert out.success and "se te adjunta" in out.observation
+    assert out.images == [{"mime": "image/png", "data": "iVBORw0KGgo="}]
 
 
 @pytest.mark.asyncio

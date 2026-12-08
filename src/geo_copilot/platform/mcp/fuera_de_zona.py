@@ -56,17 +56,33 @@ class Medida:
     total: int
 
 
+def _geometria(geojson: dict) -> Any:
+    """Geometry, Feature o FeatureCollection → una geometría shapely (las de una colección, unidas).
+    `shape()` solo lee geometrías: el límite que da lugares-mcp llega como FeatureCollection y la medida
+    fallaba en cada llamada (banco de imagery, 2026-12-08)."""
+    import shapely
+    from shapely.geometry import shape
+
+    tipo = str(geojson.get("type") or "").lower()
+    if tipo == "featurecollection":
+        partes = [shape(f["geometry"]) for f in geojson.get("features") or [] if (f or {}).get("geometry")]
+        return shapely.union_all(partes) if partes else shapely.Polygon()
+    if tipo == "feature":
+        return shape(geojson["geometry"]) if geojson.get("geometry") else shapely.Polygon()
+    return shape(geojson)
+
+
 def _zona_en_metros(zona: Zona) -> tuple[Any, Any] | None:
     """(la zona en la proyección de áreas iguales, la función que proyecta), o None si no es un área."""
     import shapely
     from pyproj import CRS, Transformer
-    from shapely.geometry import box, shape
+    from shapely.geometry import box
 
     if isinstance(zona.enviado, (list, tuple)) and len(zona.enviado) == 4:
         # un rectángulo en grados: sus lados son paralelos y meridianos, curvos en la proyección
         geo = shapely.segmentize(box(*map(float, zona.enviado)), 0.01)
     elif isinstance(zona.enviado, dict) and zona.enviado.get("type"):
-        geo = shape(zona.enviado)
+        geo = _geometria(zona.enviado)
     else:
         return None
     if geo.is_empty:
