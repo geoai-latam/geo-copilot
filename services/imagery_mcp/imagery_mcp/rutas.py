@@ -11,7 +11,7 @@ import logging
 
 from geo_mcp_kit import ExtraRoute, respond_json, respond_png
 
-from imagery_mcp import resultados, terreno
+from imagery_mcp import lienzo, resultados, terreno
 from imagery_mcp.tiles import (
     _SCENE_RE,
     EscenasIncompatiblesError,
@@ -223,6 +223,29 @@ def _ruta_terreno():
     return relieve
 
 
+def _ruta_lienzo():
+    """Teselas de los resultados calculados (fórmula, compuestos, embeddings…): ver lienzo.py."""
+    import anyio
+
+    teselas = lienzo.LienzoTiles()
+
+    async def resultado(scope, send, t, _key):
+        rescale = _parse_rescale(scope, default=(0.0, 1.0), limites=(-1e6, 1e6))
+        colormap = lienzo.colormap_de(scope)
+        try:
+            png = await anyio.to_thread.run_sync(lambda: teselas.render(*t, rescale=rescale, colormap=colormap))
+        except KeyError:
+            await respond_json(send, 404, {"error": "resultado vencido o inexistente; repite la consulta"})
+            return
+        except Exception as exc:  # noqa: BLE001 — error honesto
+            logger.warning(f"tesela de resultado {t} falló: {exc}")
+            await respond_json(send, 502, {"error": "tesela de resultado no disponible"})
+            return
+        await respond_png(send, png)
+
+    return resultado
+
+
 def rutas_de_teselas(pool: TilePool) -> tuple[ExtraRoute, ...]:
     """Teselas NDVI, de cambio, RGB, de banda y del relieve, y los resultados grandes: heredan el scope de su
     tool y pesan poco en el límite de peticiones."""
@@ -233,4 +256,5 @@ def rutas_de_teselas(pool: TilePool) -> tuple[ExtraRoute, ...]:
         ExtraRoute(parse_diff_tile_path, _ruta_diff(pool), requires_tool="imagery_ndvi", weight=0.05),
         ExtraRoute(parse_rgb_tile_path, _ruta_rgb(pool), requires_tool="imagery_ndvi", weight=0.05),
         ExtraRoute(terreno.parse_ruta, _ruta_terreno(), requires_tool="imagery_terrain", weight=0.05),
+        ExtraRoute(lienzo.parse_ruta, _ruta_lienzo(), requires_tool="imagery_band_math", weight=0.05),
     )

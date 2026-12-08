@@ -28,7 +28,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 
 from imagery_mcp import georesult as gr
-from imagery_mcp import tools_globales, tools_terreno, vista
+from imagery_mcp import tools_bandmath, tools_globales, tools_terreno, vista
 from imagery_mcp.aoi import aoi_bbox, bbox_area_km2, rango_fechas
 from imagery_mcp.auth import KeyRing, RateLimiter
 from imagery_mcp.catalogo import ORDENES, Catalogo, CatalogoError, ConCatalogo
@@ -143,7 +143,7 @@ def imagery_ndvi(
     date_to: str | None = None,
     scene_id: str | None = None,
     max_cloud_pct: float | None = None,
-    index: Literal["ndvi", "ndwi", "ndbi", "ndmi"] = "ndvi",
+    index: Literal["ndvi", "ndwi", "ndbi", "ndmi", "nbr", "mndwi"] = "ndvi",
     collection: Literal["sentinel-2-l2a", "landsat-c2-l2"] = "sentinel-2-l2a",
 ) -> dict[str, Any]:
     """Índice espectral de una zona: NDVI (vegetación, por defecto), NDWI (agua), NDBI
@@ -199,7 +199,7 @@ def imagery_zonal_stats(
     date_to: str | None = None,
     scene_id: str | None = None,
     max_cloud_pct: float | None = None,
-    index: Literal["ndvi", "ndwi", "ndbi", "ndmi"] = "ndvi",
+    index: Literal["ndvi", "ndwi", "ndbi", "ndmi", "nbr", "mndwi"] = "ndvi",
     collection: Literal["sentinel-2-l2a", "landsat-c2-l2"] = "sentinel-2-l2a",
 ) -> dict[str, Any]:
     """Índice espectral POR FEATURE (por lote, polígono, predio, área dibujada…) de una capa:
@@ -415,6 +415,7 @@ def imagery_pixel(scene_id: str, point_geojson: dict) -> dict[str, Any]:
 # El relieve (Copernicus DEM): elevación, pendiente, sombreado y la cuenca de un punto.
 tools_terreno.registrar(mcp, _wrap)
 tools_globales.registrar(mcp, _wrap)
+tools_bandmath.registrar(mcp, _wrap, provider, settings.limits)
 
 
 # ---------------------------------------------------------------------------
