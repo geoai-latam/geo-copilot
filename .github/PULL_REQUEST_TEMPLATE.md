@@ -44,7 +44,7 @@ La fricción o el fallo que lo motivó. Si cierra un issue, enlázalo: "Cierra #
 - [ ] Si falla, falla honesto: no hay fallback que adivine un CRS, una capa o un resultado
 - [ ] Si toqué un gate (aprobación, scopes, dominios), sigue siendo allowlist y falla cerrado
 - [ ] Si añadí una tool al `imagery-mcp`, la registré en `TOOL_SCOPES`
-      (`services/imagery_mcp/imagery_mcp/auth.py`)
+      (`imagery_mcp/auth.py` del [repo imagery-mcp](https://github.com/geoai-latam/imagery-mcp))
 - [ ] No hay secretos, `.env`, dumps de datos ni archivos pesados en el diff
 
 ## Notas para quien revise

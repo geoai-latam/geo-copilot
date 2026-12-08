@@ -19,9 +19,6 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-
-sys.path.insert(0, str(Path(__file__).parent.parent / "services" / "imagery_mcp"))
-
 from imagery_mcp import georesult as gr
 
 from geo_copilot.platform.mcp.config import cargar
@@ -140,7 +137,7 @@ async def test_e2e_ndvi_por_el_hub_con_el_servicio_real(monkeypatch):
     env["IMAGERY_MCP_KEYS"] = ('[{"name":"app","key":"e2e-key","scopes":["imagery:read","imagery:compute"],'
                                '"rate_limit_per_min":300}]')
     env["IMAGERY_PORT"] = str(port)
-    proc = subprocess.Popen([sys.executable, "-m", "imagery_mcp.server"], cwd=RAIZ / "services" / "imagery_mcp",
+    proc = subprocess.Popen([sys.executable, "-m", "imagery_mcp.server"], cwd=RAIZ,
                             env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         base = f"http://127.0.0.1:{port}"

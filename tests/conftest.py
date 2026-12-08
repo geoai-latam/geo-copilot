@@ -9,9 +9,6 @@ import pytest
 
 # Agregar src al path para imports
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
-# el servicio imagery-mcp se prueba desde aquí: su paquete en el path ANTES de recolectar (test_imagery_aoi,
-# la primera por orden alfabético, fallaba en CI: el path lo agregaba otra prueba más adelante)
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'services', 'imagery_mcp'))
 
 # Windows dev: el instalador de PostgreSQL/PostGIS deja un PROJ_LIB GLOBAL apuntando a su proj.db
 # (más viejo). La primera librería que inicializa PROJ en el proceso (pyproj, geopandas, rasterio)

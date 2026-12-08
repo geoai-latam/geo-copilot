@@ -211,7 +211,8 @@ services:
 
   imagery-mcp:
     <<: *logs
-    image: ${IMAGEN_PREFIJO}-imagery-mcp:${VERSION}
+    # repo propio (github.com/geoai-latam/imagery-mcp): su imagen va fijada, no con VERSION de la app
+    image: ${IMAGERY_IMAGEN:-ghcr.io/geoai-latam/imagery-mcp:sha-1183970}
     build: !reset null
     ports: !reset []
 

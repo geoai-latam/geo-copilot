@@ -23,7 +23,7 @@ src/geo_copilot/
 └── semantic/           ← Capa semántica: introspección de PostGIS + overrides YAML
 ```
 
-Además, hay **servicios aparte** fuera de `src/`: `services/imagery_mcp/` —
+Además, hay **servicios aparte** fuera de `src/`: [imagery-mcp](https://github.com/geoai-latam/imagery-mcp) (repo propio) —
 un microservicio MCP (STAC→COG Sentinel-2) con su propia autenticación—,
 `services/arcgis_mcp/` —el servidor MCP de ArcGIS (Hub + servicios REST) sobre el
 que corre Discovery desde T5.2— y el servidor de ejemplo `services/hello_geo/`
@@ -65,7 +65,7 @@ flowchart TB
     SEM["semantic/ (introspector + layer: PostGIS -> entidades)"]
     ORCH["orchestrator/ (GeoAgentGraph)"]
     HUB["platform/mcp/ (MCP Hub: config + connection + hub + busqueda)"]
-    IMGMCP["services/imagery_mcp (servidor MCP aparte, Bearer + scopes)"]
+    IMGMCP["imagery-mcp (repo propio; servidor MCP aparte, Bearer + scopes)"]
     ARCMCP["services/arcgis_mcp (servidor MCP de ArcGIS: Hub + REST, guarda SSRF)"]
 
     APP --> ROUTES
@@ -554,7 +554,7 @@ análisis in-memory: son una capa de render.
 ## 4.5 Servicios MCP: cómo se conecta el backend (imagery incluido)
 
 El análisis de imagery **no vive en el backend**: es un microservicio aparte
-(`services/imagery_mcp/`, ver [doc 01](01-arquitectura.md)) que el backend ve como
+([imagery-mcp](https://github.com/geoai-latam/imagery-mcp) (repo propio), ver [doc 01](01-arquitectura.md)) que el backend ve como
 **un servidor más** del MCP Hub (`id: imagery` en `config/mcp_servers.yaml`). Lo
 mismo vale para cualquier otro servidor MCP. Dos caminos, ambos **sin exponer
 nunca la credencial al navegador**:

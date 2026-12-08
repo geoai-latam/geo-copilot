@@ -559,7 +559,7 @@ tool permitida de cada servidor de `config/mcp_servers.yaml` en una capacidad
 
 `imagery-mcp` es hoy el servidor principal (`id: imagery`). Sus tools,
 con **auth por scopes** (`TOOL_SCOPES` en
-`services/imagery_mcp/imagery_mcp/auth.py` — toda tool nueva que no se agregue
+`imagery_mcp/auth.py` del [repo imagery-mcp](https://github.com/geoai-latam/imagery-mcp) — toda tool nueva que no se agregue
 ahí queda denegada fail-closed con 403):
 
 - **Óptico (Sentinel-2 / Landsat, STAC→COG):** `imagery_search_scenes`, `imagery_ndvi` (y otros índices),
@@ -578,7 +578,7 @@ ahí queda denegada fail-closed con 403):
   licencia y cita.
 
 La lista completa, con argumentos y fuentes, está en
-[`services/imagery_mcp/README.md`](../../services/imagery_mcp/README.md). Las cifras se miden **dentro del
+[README de imagery-mcp](https://github.com/geoai-latam/imagery-mcp#readme). Las cifras se miden **dentro del
 polígono** del AOI (no de su recuadro). Al cambiar o añadir tools, el pinning de la app las deja
 deshabilitadas o pendientes hasta re-aprobarlas: `python -m geo_copilot.platform.mcp.aprobar --servidor
 imagery --todas` (muestra el diff) y luego `--por <quién> --si`.

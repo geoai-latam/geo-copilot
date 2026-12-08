@@ -398,12 +398,11 @@ services:
   # (STAC→COG Sentinel-2, NDVI/cambio/zonal). Con autenticación por API keys.
   # ÚNICO servicio con egress a los catálogos (el sandbox sigue network:none;
   # la app le habla por la red interna). Spec: docs/SPEC_C3_IMAGERY_MCP_*.md
+  # Desde 2026-12-08 vive en su propio repo (github.com/geoai-latam/imagery-mcp, Apache 2.0): aquí se
+  # usa su imagen FIJADA; subirla es un cambio explícito (IMAGERY_IMAGEN para probar otra).
   # ---------------------------------------------------------------------------
   imagery-mcp:
-    build:
-      # S3.1: contexto = raíz del repo, para incluir packages/geo_mcp_kit.
-      context: ..
-      dockerfile: services/imagery_mcp/Dockerfile
+    image: ${IMAGERY_IMAGEN:-ghcr.io/geoai-latam/imagery-mcp:sha-1183970}
     container_name: geo_copilot_imagery
     restart: unless-stopped
     environment:

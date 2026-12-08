@@ -143,18 +143,11 @@ dev = [
 integration = [
     "testcontainers[postgres]>=4.0",
 ]
-# R0.2 (auditoría 2026-07-26): dependencias que `tests/test_imagery_*.py` importa
-# a nivel de módulo para probar `services/imagery_mcp/`. NO son dependencias de la
-# app —el servicio MCP corre en su propio contenedor con su requirements.txt— pero
-# SÍ son necesarias para ejecutar la suite. Sin ellas la suite da 31 fallos
-# `ModuleNotFoundError`, que es exactamente lo que ocurría en CI mientras la suite
-# se veía verde en local. Rangos espejo de services/imagery_mcp/requirements.txt.
+# imagery-mcp vive en su propio repo (github.com/geoai-latam/imagery-mcp) desde 2026-12-08. Aquí solo
+# queda la prueba de integración con el hub (tests/test_imagery_via_hub.py), que importa el paquete:
+# va FIJADO al mismo commit que la imagen del compose (sha-1183970).
 imagery = [
-    "mcp>=1.28,<2",
-    "rasterio>=1.4,<2",
-    "rio-tiler>=9,<10",
-    "pillow>=13,<14",
-    "duckdb>=1.5,<2",
+    "imagery-mcp @ https://github.com/geoai-latam/imagery-mcp/archive/1183970c8a7255d6b8e89674899001154227d1a6.tar.gz",
 ]
 
 [project.scripts]

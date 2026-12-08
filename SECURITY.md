@@ -268,5 +268,5 @@ esa sí: canal privado.
 ## Alcance
 
 Cubre el código de este repositorio: el backend `app`, el `frontend`, el servicio
-`services/imagery_mcp` y los archivos de despliegue de `docker/`. No cubre los proveedores de LLM,
+[imagery-mcp](https://github.com/geoai-latam/imagery-mcp) (repo propio) y los archivos de despliegue de `docker/`. No cubre los proveedores de LLM,
 PostGIS, Redis, los catálogos externos que se consultan, ni tu despliegue.

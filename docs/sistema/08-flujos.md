@@ -268,7 +268,7 @@ intent `connected_service`, que va **siempre** al bucle ReAct; allí el LLM
 escoge la tool (`imagery__imagery_ndvi`, `imagery__imagery_composite`, …).
 Las **teselas** viajan al navegador por el **proxy genérico**
 `/api/v1/proxy/mcp/{server}/…` (la credencial del MCP nunca llega al cliente).
-Ver [imagery](../../services/imagery_mcp/), [01-arquitectura §1.5](01-arquitectura.md)
+Ver [imagery-mcp](https://github.com/geoai-latam/imagery-mcp), [01-arquitectura §1.5](01-arquitectura.md)
 y [06-conexion-back-front](06-conexion-back-front.md).
 
 ```mermaid
@@ -329,7 +329,7 @@ resultados idénticos.
 > queda deshabilitada hasta re-aprobarla (`POST /api/v1/connections/{server}/tools/{tool}/approve`);
 > tras la salida de un servidor `untrusted`, usar otro servidor en el mismo
 > turno pide aprobación humana. Del lado de imagery, toda tool nueva debe
-> declararse en `TOOL_SCOPES` (`services/imagery_mcp/imagery_mcp/auth.py`) o
+> declararse en `TOOL_SCOPES` (`imagery_mcp/auth.py` del [repo imagery-mcp](https://github.com/geoai-latam/imagery-mcp)) o
 > el servicio la deniega con 403. Cualquier otro servidor sigue este mismo
 > flujo: ver [12-como-enchufar-un-mcp](12-como-enchufar-un-mcp.md).
 

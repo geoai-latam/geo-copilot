@@ -77,14 +77,13 @@ flowchart TD
 | **Datos abiertos / datos-abiertos-mcp** | `tests/test_datos_abiertos_mcp.py` (portales simulados); `tests/test_datos_abiertos_mcp_vivo.py` (datos.gov.co y Datos Abiertos Bogotá reales) | `pytest` (default); `pytest -m integration tests/test_datos_abiertos_mcp_vivo.py` | nada extra; el vivo necesita Internet |
 | **Rutas / rutas-mcp** | `tests/test_rutas_mcp.py` (motor simulado); `tests/test_rutas_mcp_vivo.py` (Valhalla real contra OSRM y consistencia de isócronas) | `pytest` (default); `pytest -m integration tests/test_rutas_mcp_vivo.py` | nada extra; el vivo necesita Internet |
 | **Censo DANE / dane-mcp** | `tests/test_dane_mcp.py` (fuentes simuladas); `tests/test_dane_mcp_vivo.py` (DANE real: Bogotá 7 181 469, suma espacial del propio DANE) | `pytest` (default); `pytest -m integration tests/test_dane_mcp_vivo.py` | nada extra; el vivo necesita Internet |
-| **Capas globales imagery** | `tests/test_imagery_globales.py` (rásteres sintéticos); `tests/test_imagery_globales_vivo.py` (WorldCover, WorldPop y Sentinel-1 reales) | `pytest` (default); `pytest -m integration tests/test_imagery_globales_vivo.py` | rasterio; el vivo necesita Internet |
 | **Amenazas y clima / amenazas-mcp** | `tests/test_amenazas_mcp.py` (fuentes simuladas); `tests/test_amenazas_mcp_vivo.py` (USGS, FIRMS, GloFAS, ERA5 y POWER reales) | `pytest` (default); `pytest -m integration tests/test_amenazas_mcp_vivo.py` | nada extra; el vivo necesita Internet |
 | **HITL full flow** | `tests/test_hitl_full_flow.py` | `pytest` (default) | nada extra |
 | **WS handshake** | `tests/test_websocket_handshake_sec4.py` | `pytest` (default) | nada extra |
 | **Integration PostGIS** | tests con `@pytest.mark.integration` | `pytest -m integration` | `docker-compose.test.yml` arriba |
 | **LLM real** | tests con `@pytest.mark.llm` | `pytest -m llm` | API key de LLM válida |
 | **Benchmark agéntico** | `tests/agentic_bench/` | `pytest -m agentic_bench` | grafo + LLM + BD reales |
-| **imagery-mcp** | `tests/test_imagery_mcp.py` | `pytest` (unit) / `-m integration` (STAC real) | red a STAC solo para integration |
+| **imagery-mcp** | sus pruebas viven en su [repo propio](https://github.com/geoai-latam/imagery-mcp) (`pytest`; `-m integration` con STAC y COG reales); aquí queda `tests/test_imagery_via_hub.py` (la integración con el hub) | `pip install -e ".[dev,imagery]"` y `pytest tests/test_imagery_via_hub.py` | el extra `imagery` instala el paquete fijado |
 | **MCP Hub** | `tests/test_mcp_*.py` (`test_mcp_hub.py` cubre `llamar_directo` y `tools.agent`), `test_imagery_via_hub.py`, `test_geo_mcp_kit.py` (+ `test_llm_mcp_escala.py` con `-m llm`) | `pytest` (default) | nada extra (servidores MCP simulados) |
 | **E2E mockeado** | `frontend/e2e/*.spec.ts` (~17 specs) | `npm run test:e2e` | Chromium de Playwright |
 | **E2E real** | `frontend/e2e-integration/*.spec.ts` (`real-*`, `fase-*`, `regresion-nucleo`) | `npm run test:e2e:real` | stack Docker sirviendo `:3000` |
@@ -265,7 +264,7 @@ Puntos clave para probarlo:
   Ya no existe `IMAGERY_MCP_URL`. Comprueba que el hub lo ve con
   `curl -H "X-API-Key: $API_KEY" http://localhost:8000/api/v1/connections`.
 - **Auth fail-closed:** cada tool exige un scope declarado en
-  `TOOL_SCOPES` (`services/imagery_mcp/imagery_mcp/auth.py`). **Cualquier tool
+  `TOOL_SCOPES` (`imagery_mcp/auth.py` del [repo imagery-mcp](https://github.com/geoai-latam/imagery-mcp)). **Cualquier tool
   nueva que no se añada ahí queda inalcanzable con 403** — es el chequeo a
   recordar al extender el servicio.
 - El navegador **nunca** habla directo con el MCP: consume las teselas vía el
@@ -302,9 +301,8 @@ ArcGIS. Sin él, `/discovery/search` responde **503** y `/discovery/load` **502*
   **Cargar al mapa**; o en el chat, "busca equipamientos de Cundinamarca" y
   elegir una tarjeta.
 
-Sus tests unitarios (offline) + auth/middleware viven en
-`tests/test_imagery_mcp.py`; la integración real (busca escena y computa NDVI)
-corre con `pytest -m integration tests/test_imagery_mcp.py`.
+Sus pruebas (offline, auth/middleware y las de datos reales con `-m integration`) viven en su
+[repo propio](https://github.com/geoai-latam/imagery-mcp); aquí queda la de integración con el hub (`tests/test_imagery_via_hub.py`).
 
 ---
 
@@ -645,7 +643,7 @@ verifica que `frontend` sirva en `:3000` y `app` esté `healthy`.
 ### imagery-mcp responde 403 en una tool
 
 La tool no está en `TOOL_SCOPES`
-(`services/imagery_mcp/imagery_mcp/auth.py`) o la API key no tiene el scope
+(`imagery_mcp/auth.py` del [repo imagery-mcp](https://github.com/geoai-latam/imagery-mcp)) o la API key no tiene el scope
 (`imagery:read` / `imagery:compute`). Es fail-closed a propósito.
 
 ### imagery-mcp no arranca
