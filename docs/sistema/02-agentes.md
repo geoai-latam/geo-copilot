@@ -557,17 +557,36 @@ tool permitida de cada servidor de `config/mcp_servers.yaml` en una capacidad
   de un servidor `untrusted`, usar otro servidor en el mismo turno pide
   aprobación humana. Con más de 25 tools MCP, el LLM las busca con `find_tools`.
 
-`imagery-mcp` es hoy el servidor principal (`id: imagery`). Sus cinco tools,
+`imagery-mcp` es hoy el servidor principal (`id: imagery`). Sus tools,
 con **auth por scopes** (`TOOL_SCOPES` en
 `services/imagery_mcp/imagery_mcp/auth.py` — toda tool nueva que no se agregue
 ahí queda denegada fail-closed con 403):
 
-- `imagery_search_scenes` — escenas disponibles.
-- `imagery_ndvi` — índice de vegetación.
-- `imagery_change` — cambio entre dos fechas.
-- `imagery_zonal_stats` — estadística por feature de la capa.
-- `imagery_composite` — **imagen en color** (composite RGB:
-  `true_color`/`false_color`/`agriculture`/`swir`).
+- **Óptico (Sentinel-2 / Landsat, STAC→COG):** `imagery_search_scenes`, `imagery_ndvi` (y otros índices),
+  `imagery_change`, `imagery_zonal_stats`, `imagery_composite` (color), `imagery_band_math` (EVI/SAVI/BSI o
+  fórmula propia), `imagery_find_pairs`, `imagery_time_series`, `imagery_cloudfree_composite`,
+  `imagery_burn_severity` (dNBR) e `imagery_preview` (un PNG que el modelo **ve**).
+- **Radar y relieve:** `imagery_sar` y `imagery_flood_sar` (Sentinel-1), `imagery_terrain` (DEM Copernicus) e
+  `imagery_watershed` (cuencas).
+- **Explorador de escenas:** `imagery_catalog_scenes` / `_grid` / `_world`, `imagery_scene_view`, `imagery_pixel`,
+  `imagery_band_histogram`.
+- **Embeddings AlphaEarth (Google DeepMind):** `imagery_embeddings_similar` / `_change` / `_classify`.
+- **Capas globales de referencia:** `imagery_forest_check` (JRC GFC2020 + Hansen + TMF, EUDR),
+  `imagery_canopy_height` (CHMv2 Meta/WRI), `imagery_urban_growth` (GHS-BUILT-S), `imagery_land_cover`
+  (WorldCover), `imagery_population` (WorldPop) e
+  `imagery_mining_signals` (indicios, separando cauce histórico JRC GSW). Cada resultado trae fuente,
+  licencia y cita.
+
+La lista completa, con argumentos y fuentes, está en
+[`services/imagery_mcp/README.md`](../../services/imagery_mcp/README.md). Las cifras se miden **dentro del
+polígono** del AOI (no de su recuadro). Al cambiar o añadir tools, el pinning de la app las deja
+deshabilitadas o pendientes hasta re-aprobarlas: `python -m geo_copilot.platform.mcp.aprobar --servidor
+imagery --todas` (muestra el diff) y luego `--por <quién> --si`.
+
+**Imágenes al modelo:** si una tool MCP devuelve `ImageContent` (p. ej. `imagery_preview`), el núcleo se la
+pasa al LLM (`platform/mcp/imagenes.py`: Anthropic dentro del `tool_result`; OpenAI y compatibles en un turno
+de usuario tras la tool). `LLM_VISION=0` lo apaga para un modelo sin visión. **Coordenadas escritas:** el LLM
+no escribe geometría, pero «lon, lat» que dio el usuario vale como punto (y cuatro números como bbox).
 
 Las teselas dinámicas (stretch p2–p98, máscara de nubes SCL, caché en disco,
 prewarm) las sirve `imagery-mcp`; el frontend las consume vía el **proxy

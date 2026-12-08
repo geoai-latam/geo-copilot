@@ -316,16 +316,29 @@ Lo que el hub hace por el agente (el LLM decide, el código pone hechos):
 `imagery-mcp` (`services/imagery_mcp/`) es simplemente el servidor `id: imagery`
 del YAML (G2, `trusted`, teselas `/tiles/`, `/tiles-diff/`, `/tiles-rgb/`). Su
 aislamiento se mantiene: es el único proceso con egress a internet (catálogos
-STAC) y tiene su propio auth, rate-limit y scopes. Sus **cinco tools** sobre
-Sentinel-2 L2A (STAC→COG) devuelven `GeoResult` (`imagery_mcp/georesult.py`):
+STAC y capas globales) y tiene su propio auth, rate-limit y scopes. Sus 30 tools devuelven
+`GeoResult` (hechos + capa en el mapa):
 
-| Tool | Scope requerido | Qué produce |
-|---|---|---|
-| `imagery_search_scenes` | `imagery:read` | Escenas disponibles para un AOI/fecha. |
-| `imagery_ndvi` | `imagery:compute` | NDVI + estadísticas + teselas dinámicas. |
-| `imagery_change` | `imagery:compute` | Diferencia NDVI entre dos fechas (rampa divergente). |
-| `imagery_zonal_stats` | `imagery:compute` | NDVI/estadística por feature de una capa. |
-| `imagery_composite` | `imagery:compute` | Imagen en color (RGB: true_color / false_color / agriculture / swir). |
+- **Óptico (Sentinel-2 / Landsat, STAC→COG):** `imagery_search_scenes`, `imagery_ndvi` (y otros índices),
+  `imagery_change`, `imagery_zonal_stats`, `imagery_composite` (color), `imagery_band_math` (EVI/SAVI/BSI o
+  fórmula propia), `imagery_find_pairs`, `imagery_time_series`, `imagery_cloudfree_composite`,
+  `imagery_burn_severity` (dNBR) e `imagery_preview` (un PNG que el modelo **ve**).
+- **Radar y relieve:** `imagery_sar` y `imagery_flood_sar` (Sentinel-1), `imagery_terrain` (DEM Copernicus) e
+  `imagery_watershed` (cuencas).
+- **Explorador de escenas:** `imagery_catalog_scenes` / `_grid` / `_world`, `imagery_scene_view`, `imagery_pixel`,
+  `imagery_band_histogram`.
+- **Embeddings AlphaEarth (Google DeepMind):** `imagery_embeddings_similar` / `_change` / `_classify`.
+- **Capas globales de referencia:** `imagery_forest_check` (JRC GFC2020 + Hansen + TMF, EUDR),
+  `imagery_canopy_height` (CHMv2 Meta/WRI), `imagery_urban_growth` (GHS-BUILT-S), `imagery_land_cover`
+  (WorldCover), `imagery_population` (WorldPop) e
+  `imagery_mining_signals` (indicios, separando cauce histórico JRC GSW). Cada resultado trae fuente,
+  licencia y cita.
+
+La lista completa, con argumentos y fuentes, está en
+[`services/imagery_mcp/README.md`](../../services/imagery_mcp/README.md). Las cifras se miden **dentro del
+polígono** del AOI (no de su recuadro). Al cambiar o añadir tools, el pinning de la app las deja
+deshabilitadas o pendientes hasta re-aprobarlas: `python -m geo_copilot.platform.mcp.aprobar --servidor
+imagery --todas` (muestra el diff) y luego `--por <quién> --si`.
 
 La autenticación (`auth.py`) mapea cada tool a su scope en `TOOL_SCOPES`;
 **toda tool nueva que no se añada ahí queda denegada fail-closed (403).** Las
