@@ -15,7 +15,8 @@ from imagery_mcp import engine, inundacion, lienzo, tools_inundacion
 from imagery_mcp.config import Limits
 from rasterio.transform import from_origin
 
-AOI = {"type": "Polygon", "coordinates": [[[-75.2, 8.6], [-75.18, 8.6], [-75.18, 8.62], [-75.2, 8.62], [-75.2, 8.6]]]}
+# cubre la rejilla falsa (_TR: 400 × 400 m en UTM 18N)
+AOI = {"type": "Polygon", "coordinates": [[[-75.183, 8.635], [-75.177, 8.635], [-75.177, 8.641], [-75.183, 8.641], [-75.183, 8.635]]]}
 _TR = from_origin(480000, 955000, 10, 10)
 
 
@@ -91,10 +92,9 @@ def radar(monkeypatch, tmp_path):
         (antes if "08-20" in href else despues).copy(), _TR, "EPSG:32618", bbox))
     monkeypatch.setattr(inundacion, "rejilla_de", lambda href, bbox: engine.BandWindow(
         np.full((40, 40), np.nan, "float32"), _TR, "EPSG:32618", bbox))
-    monkeypatch.setattr(inundacion, "pendiente_en", lambda rejilla, bbox: pend)
     alto = np.zeros((40, 40), "float32")
     alto[32:35, 5:10] = 40.0
-    monkeypatch.setattr(inundacion.hand, "hand_en", lambda rejilla, bbox: alto)
+    monkeypatch.setattr(inundacion.hand, "relieve_en", lambda rejilla, bbox: (pend, alto))
 
 
 def test_hectareas_por_categoria(radar):
@@ -151,3 +151,24 @@ def test_antes_despues_pendiente_y_hand_van_sobre_una_rejilla(monkeypatch):
     inundacion.leer_pasada([{"vv": "a1"}, {"vv": "a2"}], (0, 0, 1, 1))
     inundacion.leer_pasada([{"vv": "d1"}], (0, 0, 1, 1), rej)
     assert dict(vistas) == {"a1": None, "a2": rej, "d1": rej}   # el primero por ventana (define rej), el resto sobre ella
+
+
+def test_el_corte_se_abre_en_la_overview_que_no_es_mas_gruesa_que_la_rejilla():
+    from types import SimpleNamespace
+
+    from affine import Affine
+
+    ds = SimpleNamespace(res=(10.0, 10.0), overviews=lambda b: [2, 4, 8, 16])
+    nivel = [inundacion._nivel_overview(ds, SimpleNamespace(transform=Affine(px, 0, 0, 0, -px, 0)))
+             for px in (10.0, 15.0, 20.0, 35.0, 40.0, 500.0)]
+    assert nivel == [None, None, 0, 0, 1, 3]   # 0 = overview 2×; 500 m: la más gruesa que hay (16×)
+
+
+def test_se_mide_el_poligono_no_su_recuadro(radar):
+    """San Jacinto del Cauca contaba la inundación del municipio vecino que caía en su recuadro."""
+    mitad_este = {"type": "Polygon", "coordinates": [[[-75.17994, 8.635], [-75.177, 8.635], [-75.177, 8.641],
+                                                      [-75.17994, 8.641], [-75.17994, 8.635]]]}
+    r = inundacion.run_flood(mitad_este, Limits(), event_date="2021-08-27")
+    # la inundación nueva (columnas 5–19) y el río (0–4) quedan en la mitad oeste: fuera del polígono
+    assert r["ha"]["inundacion_nueva"] == 0.0 and r["ha"]["agua_permanente"] == 0.0
+    assert r["ha"]["agua_que_se_retiro"] == pytest.approx(1.0, abs=0.05)   # la ciénaga (30–39) sí está dentro

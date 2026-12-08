@@ -47,16 +47,19 @@ def hand(dem: np.ndarray, dx: float, dy: float, umbral_km2: float = UMBRAL_KM2) 
     return np.maximum(alto, 0.0).reshape(dem.shape).astype("float32")
 
 
-def hand_en(rejilla: Any, bbox: tuple) -> np.ndarray:
-    """HAND en la rejilla del radar (bilineal desde el DEM a ≤ MAX_PX de lado)."""
+def _a_rejilla(arr: np.ndarray, t: Any, rejilla: Any) -> np.ndarray:
     from rasterio.enums import Resampling
     from rasterio.warp import reproject
 
+    out = np.full(rejilla.data.shape, np.nan, dtype="float32")
+    reproject(arr.astype("float32"), out, src_transform=t, src_crs="EPSG:4326", dst_transform=rejilla.transform,
+              dst_crs=rejilla.crs, resampling=Resampling.bilinear, src_nodata=np.nan, dst_nodata=np.nan)
+    return out
+
+
+def relieve_en(rejilla: Any, bbox: tuple) -> tuple[np.ndarray, np.ndarray]:
+    """Pendiente (°) y HAND (m) en la rejilla del radar, de UNA lectura del DEM (≤ MAX_PX, con margen)."""
     minx, miny, maxx, maxy = bbox
     mx, my = (maxx - minx) * MARGEN, (maxy - miny) * MARGEN
     dem, t, (dx, dy) = terreno.leer_zona((minx - mx, miny - my, maxx + mx, maxy + my), max_px=MAX_PX)
-    h = hand(dem, dx, dy)
-    out = np.full(rejilla.data.shape, np.nan, dtype="float32")
-    reproject(h, out, src_transform=t, src_crs="EPSG:4326", dst_transform=rejilla.transform,
-              dst_crs=rejilla.crs, resampling=Resampling.bilinear, src_nodata=np.nan, dst_nodata=np.nan)
-    return out
+    return _a_rejilla(terreno.pendiente(dem, dx, dy), t, rejilla), _a_rejilla(hand(dem, dx, dy), t, rejilla)
