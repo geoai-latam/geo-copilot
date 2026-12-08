@@ -117,3 +117,23 @@ async def test_sin_nada_no_hay_capa():
     est = SimpleNamespace(geo={"inputs": {"aoi": {"accepts": ["geometry"]}}})
     _, problema = await _resolver_geo(est, {}, {"aoi": "activa"})
     assert "no es una capa de esta sesión" in problema
+
+
+@pytest.mark.asyncio
+async def test_dos_numeros_que_dio_el_usuario_son_un_punto():
+    """«Mira 1 km alrededor de -76.528, 1.030»: el mini no podía escribir geometría y pedía marcar el mapa."""
+    from types import SimpleNamespace
+
+    from geo_copilot.platform.mcp.hub import _resolver_geo
+
+    est = SimpleNamespace(geo={"inputs": {"aoi": {"accepts": ["geometry", "layer_ref"]}}})
+    for texto in ("-76.528, 1.030", "(-76.528,1.03)", " -76.528 , 1.030 "):
+        args, problema = await _resolver_geo(est, {}, {"aoi": texto})
+        assert problema is None and args["aoi"] == {"type": "Point", "coordinates": [-76.528, 1.03]}
+    _, problema = await _resolver_geo(est, {}, {"aoi": "-76.5, 1.0, 3"})       # tres números: no
+    assert "no es una capa" in problema and "«lon, lat»" in problema
+    solo_bbox = SimpleNamespace(geo={"inputs": {"aoi": {"accepts": ["bbox"]}}})
+    _, problema = await _resolver_geo(solo_bbox, {}, {"aoi": "-76.528, 1.030"})  # un bbox no es un punto
+    assert problema is not None
+    _, problema = await _resolver_geo(est, {}, {"aoi": "1.030, -176.528"})       # lat fuera de rango
+    assert problema is not None
