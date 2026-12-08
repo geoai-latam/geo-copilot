@@ -103,3 +103,21 @@ def test_agua_historica_respeta_los_ceros(tmp_path, monkeypatch):
                              "EPSG:32618", 2024, [])
     agua = mineria.agua_historica_en(emb, (-75.0, 4.5, -74.9, 4.6))
     assert 0.02 < (agua > 0).mean() < 0.3                    # solo la franja del río, no todo
+
+
+def test_el_parche_trae_su_entorno_construido(falso):
+    """Las obras urbanas (bodegas de Funza, urbanización de Chía) eran los falsos positivos: el dato de
+    entorno las delata sin tocar las minas de la muestra (≤4 % frente a ≥29 %)."""
+    r = mineria.run_mining_signals(caja(-75.0, 4.5, -74.9, 4.6), Limits())
+    assert r["parches"][0]["construido_500m_pct"] == 0.0 and "imagery_preview" in r["construido_500m_pct_significa"]
+
+
+def test_construido_cerca_cuenta_en_el_circulo_y_sobre_lo_que_tiene_dato():
+    emb = _emb(2024, False)                                  # 40×40 px de 10 m, origen (500000, 500400)
+    wc = np.full((N, N), 10, dtype="uint8")
+    wc[:, 20:] = mineria.CONSTRUIDO                          # mitad este construida
+    cx, cy = 500200, 500200                                  # centro de la rejilla
+    assert mineria.construido_cerca(wc, emb, cx, cy, radio_m=100) == pytest.approx(50, abs=6)
+    wc[:, :20] = 0                                           # el oeste sin dato no diluye el %
+    assert mineria.construido_cerca(wc, emb, cx, cy, radio_m=100) == 100.0
+    assert mineria.construido_cerca(np.zeros_like(wc), emb, cx, cy) is None
