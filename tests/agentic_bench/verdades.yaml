@@ -295,6 +295,16 @@
     has_imagery: true
     tool_regex: "lugares"
 
+- id: v-img-vista-rio-mocoa
+  category: imagery
+  flaky: true
+  query: "en el punto -76.528, 1.030 cerca de Mocoa un análisis marcó un cambio fuerte de cobertura. Mira la imagen satelital reciente de un cuadro de 1 km alrededor y dime qué ves: ¿parece minería o es el río?"
+  medida: "visto por mí en la imagen S2 (2024-08-30): río trenzado con barras de sedimento; el parche de minería ahí era dinámica fluvial. gpt-5.4-mini con visión: 3/3 «río, no minería» (2026-12-08)"
+  expected:
+    success: true
+    tool_regex: "imagery_preview"
+    answer_regex: "(?i)r[ií]o"
+
 # ---------------------------------------------------------------- MCP hello (2)
 - id: v-hello-circulo
   perfil: examples
