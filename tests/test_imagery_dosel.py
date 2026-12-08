@@ -69,3 +69,22 @@ def test_nivel_de_overview_segun_el_paso():
     assert dosel.nivel_overview(dosel.PASO_NATIVO * 2.5) == 0       # ×2
     assert dosel.nivel_overview(30.0) == 3                          # ×16 = 19 m ≤ 30 m < ×32
     assert dosel.nivel_overview(500.0) == 5                         # el más grueso
+
+
+def test_una_featurecollection_mide_el_poligono_no_el_recuadro():
+    """El límite de lugares-mcp llega como FeatureCollection: antes dosel medía el recuadro entero."""
+    from imagery_mcp import embeddings as emb_mod
+    from imagery_mcp.embeddings_ops import _mascara as mascara_emb
+    from rasterio.transform import from_origin
+
+    tri = {"type": "Polygon", "coordinates": [[[-74.1, 4.6], [-74.0, 4.6], [-74.1, 4.7], [-74.1, 4.6]]]}
+    fc = {"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {}, "geometry": tri}]}
+    tr, alto, ancho = dosel.rejilla((-74.1, 4.6, -74.0, 4.7))
+    m_geo, m_fc = dosel._mascara(tri, tr, (alto, ancho)), dosel._mascara(fc, tr, (alto, ancho))
+    assert (m_geo == m_fc).all() and 0.4 < m_fc.mean() < 0.6
+    from rasterio.warp import transform
+
+    x, y = transform("EPSG:4326", "EPSG:32618", [-74.1], [4.7])
+    emb = emb_mod.Embeddings(np.zeros((emb_mod.DIMS, 1110, 1110), "int8"), from_origin(x[0], y[0], 10, 10),
+                             "EPSG:32618", 2024, [])
+    assert (mascara_emb(tri, emb) == mascara_emb(fc, emb)).all() and mascara_emb(fc, emb).any()

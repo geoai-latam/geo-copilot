@@ -34,18 +34,24 @@ def _mascara(geojson: dict, emb: Any) -> np.ndarray:
     from rasterio.features import geometry_mask
     from rasterio.warp import transform_geom
 
-    geom = geojson.get("geometry", geojson) if geojson.get("type") == "Feature" else geojson
-    g = transform_geom("EPSG:4326", emb.crs, geom)
+    from imagery_mcp.aoi import geometrias
+
     forma = emb.crudo.shape[1:]
-    if g["type"] in ("Point", "MultiPoint"):
-        m = np.zeros(forma, dtype=bool)
-        puntos = [g["coordinates"]] if g["type"] == "Point" else g["coordinates"]
-        for x, y in puntos:
-            c, r = ~emb.transform * (x, y)
-            if 0 <= int(r) < forma[0] and 0 <= int(c) < forma[1]:
-                m[int(r), int(c)] = True
-        return m
-    return geometry_mask([g], out_shape=forma, transform=emb.transform, invert=True, all_touched=True)
+    m = np.zeros(forma, dtype=bool)
+    areas = []
+    # una FeatureCollection (el límite de lugares-mcp) fallaba: «Unsupported geometry type» (banco, 2026-12-08)
+    for g in (transform_geom("EPSG:4326", emb.crs, x) for x in geometrias(geojson)):
+        if g["type"] in ("Point", "MultiPoint"):
+            puntos = [g["coordinates"]] if g["type"] == "Point" else g["coordinates"]
+            for x, y in puntos:
+                c, r = ~emb.transform * (x, y)
+                if 0 <= int(r) < forma[0] and 0 <= int(c) < forma[1]:
+                    m[int(r), int(c)] = True
+        else:
+            areas.append(g)
+    if areas:
+        m |= geometry_mask(areas, out_shape=forma, transform=emb.transform, invert=True, all_touched=True)
+    return m
 
 
 def _capa(datos: np.ndarray, emb: Any, rango: tuple[float, float], colormap: str, bbox: Any) -> dict:
