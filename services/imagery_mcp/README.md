@@ -31,7 +31,7 @@ roadmap GEO_COPILOT). Spec completo: `docs/SPEC_C3_IMAGERY_MCP_2026-07-19.md`.
 | `imagery_composite` | compute | imagen en color RGB (`combo`: true_color / false_color / agriculture / swir) + `tiles` |
 | `imagery_band_math` | compute | índice por fórmula: recetas `evi`/`savi`/`bsi` o `expression` propia (AST de lista blanca, nunca `eval`) + capa `/tiles-res/` |
 | `imagery_find_pairs` | read | pares de escenas antes/después de un hito (misma tesela/órbita, época del año, radiometría); `imagery_change` acepta `scene_a`/`scene_b` |
-| `imagery_time_series` | compute | serie de un índice por AOI (≤24 fechas, ≤3 años): media/p10/p50/p90 y % válido por fecha, mensual y fenología (pico, amplitud, Theil–Sen) |
+| `imagery_time_series` | compute | serie de un índice por AOI (≤24 fechas, ≤3 años): media/p10/p50/p90 y % válido por fecha, mensual y fenología (pico, amplitud, Theil–Sen); `collection="hls"` = Landsat 8/9 + Sentinel-2 armonizados (NASA HLS v2, 30 m, Fmask) |
 | `imagery_cloudfree_composite` | compute | mediana sin nubes de ≤12 escenas (color real o índice), cobertura frente a la mejor escena sola + capa `/tiles-res/` |
 | `imagery_burn_severity` | compute | severidad de quema por dNBR: ha por clase USGS, RBR, offset fenológico; con solo `event_date` elige el par + capa `/tiles-res/` |
 | `imagery_preview` | read | PNG del AOI (≤1024 px, p2–p98) como `ImageContent` del MCP para que un modelo con visión lo mire; gris = nube/sin dato |

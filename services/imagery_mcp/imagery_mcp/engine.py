@@ -263,8 +263,9 @@ def _leer_ventana(src: Any, win: Any, max_lado_px: int | None) -> tuple[np.ndarr
 
     tr = window_transform(win, src.transform)
     lado = max(int(win.height), int(win.width))
-    if not max_lado_px or lado <= max_lado_px:
-        return src.read(1, window=win).astype("float32"), tr
+    if not max_lado_px or lado <= max_lado_px:   # el nodata declarado (HLS: −9999) pasa a 0, el del recorte
+        d = src.read(1, window=win, masked=src.nodata not in (None, 0))
+        return np.ma.filled(d, 0).astype("float32"), tr
     f = math.ceil(lado / max_lado_px)
     forma = (max(1, math.ceil(win.height / f)), max(1, math.ceil(win.width / f)))
     # Promedio, pero el 0 de nodata no debe mezclarse con datos: se lee con máscara.

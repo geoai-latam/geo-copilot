@@ -28,8 +28,16 @@ _SCL_CLOUD_CLASSES = (3, 8, 9, 10)
 _QA_NUBE_BITS = 0b11110
 
 
+# HLS v2 `Fmask` (guía de usuario HLS v2.0, tabla 9): bits 1 (nube), 2 (adyacente a nube o sombra) y
+# 3 (sombra de nube); 255 = sin dato.
+_FMASK_NUBE_BITS = 0b1110
+
+
 def mascara_de_nubes(datos: np.ndarray, kind: str) -> np.ndarray:
     """True = nube/sombra, según el TIPO de máscara de la colección (hecho del catálogo)."""
+    if kind == "fmask":
+        d = datos.astype("uint16")
+        return ((d & _FMASK_NUBE_BITS) != 0) | (d == 255)
     if kind == "qa_pixel":
         return (datos.astype("uint16") & _QA_NUBE_BITS) != 0
     return np.isin(datos, _SCL_CLOUD_CLASSES)

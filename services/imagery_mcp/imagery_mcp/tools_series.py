@@ -38,7 +38,7 @@ def registrar(mcp, wrap, provider, limits) -> None:
         date_from: str | None = None,
         date_to: str | None = None,
         max_cloud_pct: float = 60.0,
-        collection: Literal["sentinel-2-l2a", "landsat-c2-l2"] = "sentinel-2-l2a",
+        collection: Literal["sentinel-2-l2a", "landsat-c2-l2", "hls", "hls2-s30", "hls2-l30"] = "sentinel-2-l2a",
     ) -> dict[str, Any]:
         """SERIE DE TIEMPO de un índice en una zona (por defecto el último año): por cada fecha la media,
         p10/p50/p90 y el % de píxeles válidos tras quitar nubes; el agregado MENSUAL (mediana) y la
@@ -46,6 +46,7 @@ def registrar(mcp, wrap, provider, limits) -> None:
         Sirve para: distinguir cultivo perenne (cacao, café: curva estable) de pasto o cultivo anual
         (picos y caídas), ver cuándo empezó una pérdida de vegetación, comparar temporadas secas. Hasta 3
         años y 24 fechas (repartidas si hay más); en Sentinel-2 los Andes y la Amazonía son nublados: las
-        fechas con < 20 % de píxeles válidos no entran en el mensual (se listan igual)."""
+        fechas con < 20 % de píxeles válidos no entran en el mensual (se listan igual). En zonas nubladas usa
+        collection="hls": Landsat 8/9 y Sentinel-2 armonizados a 30 m (NASA HLS v2), muchas más fechas."""
         return resultado(wrap(run_time_series, provider, aoi_geojson, limits, index=index, date_from=date_from,
                               date_to=date_to, max_cloud_pct=float(max_cloud_pct), collection=collection))

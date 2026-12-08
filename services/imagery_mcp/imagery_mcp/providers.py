@@ -37,6 +37,7 @@ from imagery_mcp.escalado import (  # noqa: F401
     _SRC_ASSET,
     _SRC_BASELINE,
     _SRC_COLECCION,
+    _SRC_ESPEC,
     _SRC_IDENTIDAD,
     BOA_OFFSET_BASELINE,
     BOA_OFFSET_FECHA,
@@ -133,6 +134,14 @@ _ES_C1_BANDS = {**_ES_BANDS, "coastal": "coastal", "rededge1": "rededge1", "rede
 _PC_LANDSAT_BANDS = {"blue": "blue", "green": "green", "red": "red", "nir": "nir08",
                      "swir16": "swir16", "swir22": "swir22"}
 
+# HLS v2 (Harmonized Landsat Sentinel-2, NASA LP DAAC; en Planetary Computer): 30 m armonizados entre
+# sensores, reflectancia int16 con factor 1e-4 y nodata −9999 (en el COG y en la guía v2.0), máscara Fmask.
+_PC_HLS_S30_BANDS = {"blue": "B02", "green": "B03", "red": "B04", "rededge1": "B05", "rededge2": "B06",
+                     "rededge3": "B07", "nir": "B8A", "swir16": "B11", "swir22": "B12"}
+_PC_HLS_L30_BANDS = {"blue": "B02", "green": "B03", "red": "B04", "nir": "B05", "swir16": "B06",
+                     "swir22": "B07"}
+_HLS_ESCALA = BandScaling(scale=1e-4, offset=0.0, source=_SRC_ESPEC)
+
 
 @dataclass(frozen=True)
 class Coleccion:
@@ -145,6 +154,7 @@ class Coleccion:
     mascara: dict                     # por proveedor: clave del asset de la máscara
     mask_kind: str                    # "scl" | "qa_pixel"
     baseline_esa: bool                # ¿el factor se deriva del baseline de ESA si falta?
+    escala_fija: BandScaling | None = None   # factor de la especificación si el item no lo publica (HLS)
 
 
 COLECCIONES: dict[str, Coleccion] = {
@@ -166,7 +176,17 @@ COLECCIONES: dict[str, Coleccion] = {
         id="sentinel-2-c1-l2a", etiqueta="Sentinel-2 L2A (Collection 1)", resolucion_m=10,
         bandas={"earth-search": _ES_C1_BANDS}, mascara={"earth-search": "scl"},
         mask_kind="scl", baseline_esa=True),
+    "hls2-s30": Coleccion(
+        id="hls2-s30", etiqueta="HLS v2 Sentinel-2 (S30, 30 m armonizado)", resolucion_m=30,
+        bandas={"planetary-computer": _PC_HLS_S30_BANDS}, mascara={"planetary-computer": "Fmask"},
+        mask_kind="fmask", baseline_esa=False, escala_fija=_HLS_ESCALA),
+    "hls2-l30": Coleccion(
+        id="hls2-l30", etiqueta="HLS v2 Landsat (L30, 30 m armonizado)", resolucion_m=30,
+        bandas={"planetary-computer": _PC_HLS_L30_BANDS}, mascara={"planetary-computer": "Fmask"},
+        mask_kind="fmask", baseline_esa=False, escala_fija=_HLS_ESCALA),
 }
+#: La serie «hls» junta las dos: Landsat 8/9 + Sentinel-2A/B/C armonizados (~2–3 días entre fechas).
+HLS = ("hls2-s30", "hls2-l30")
 COLECCION_DEFECTO = "sentinel-2-l2a"
 
 
@@ -229,7 +249,8 @@ def parse_item(f: dict, col: Coleccion, proveedor: str, coll_lookup=None) -> Sce
         red_href=red, nir_href=nir,
         scl_href=(assets.get(col.mascara[proveedor]) or {}).get("href"),
         bands=_bands_from_assets(assets, mapa),
-        scaling=_resolve_scaling(assets, mapa, baseline, coll_lookup, derivar_baseline=col.baseline_esa),
+        scaling=_resolve_scaling(assets, mapa, baseline, coll_lookup, derivar_baseline=col.baseline_esa,
+                                 fijo=col.escala_fija),
         processing_baseline=baseline,
         provider=proveedor, collection=col.id, mask_kind=col.mask_kind,
     )

@@ -35,6 +35,9 @@ _SRC_BASELINE = "baseline-esa"     # derivado de `s2:processing_baseline`
 _SRC_IDENTIDAD = "identidad"       # no hay factor y no hay de dónde derivarlo
 
 
+_SRC_ESPEC = "especificacion-coleccion"   # el que fija la especificación de la colección (HLS v2: 1e-4)
+
+
 # Especificación de ESA (SentiWiki de Copernicus, s2-products / s2-processing, y
 # la nota de Sentinel Online sobre el cambio de baseline; consultado 2026-09-08):
 #
@@ -174,7 +177,8 @@ _NO_REFLECTANCIA = frozenset({"visual", "scl", "cloud", "snow"})
 
 
 def _resolve_scaling(assets: dict, mapping: dict, baseline: str | None,
-                     coll_lookup=None, *, derivar_baseline: bool = True) -> dict:
+                     coll_lookup=None, *, derivar_baseline: bool = True,
+                     fijo: BandScaling | None = None) -> dict:
     """Factor por banda, resolviendo los TRES escalones por orden de confianza
     (auditoría 2026-09-08, §1.3):
 
@@ -188,7 +192,7 @@ def _resolve_scaling(assets: dict, mapping: dict, baseline: str | None,
     get_scene, que ya hacen red, son los únicos que lo pasan.
     """
     # El baseline de ESA solo describe Sentinel-2: en otra colección no se deriva nada de él.
-    derived = scaling_from_baseline(baseline) if derivar_baseline else None
+    derived = scaling_from_baseline(baseline) if derivar_baseline else fijo
     coll: dict | None = None
     out = {}
     for canon, key in mapping.items():
