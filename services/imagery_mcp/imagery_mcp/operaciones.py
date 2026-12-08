@@ -151,11 +151,13 @@ def run_ndvi(provider: StacProvider, aoi_geojson: dict, date_from: str | None,
 
 
 def _escenas_de_cambio(provider: StacProvider, bbox: Any, date_a: str, date_b: str, window_days: int,
-                       limits: Limits, max_cloud_pct: float | None) -> tuple[Scene, bool, Scene, bool]:
-    """Las dos escenas del cambio, y las guardas que se deciden sin leer ningún COG."""
+                       limits: Limits, max_cloud_pct: float | None,
+                       ids: tuple[str | None, str | None] = (None, None)) -> tuple[Scene, bool, Scene, bool]:
+    """Las dos escenas del cambio, y las guardas que se deciden sin leer ningún COG. `ids`: las escenas
+    exactas (p. ej. un par de `imagery_find_pairs`); sin ellas, la mejor a ±window_days de cada fecha."""
     from datetime import date as _date
 
-    def _scene_for(day: str) -> tuple[Scene, bool]:
+    def _scene_for(day: str, scene_id: str | None) -> tuple[Scene, bool]:
         try:
             d = _date.fromisoformat(str(day)[:10])
         except ValueError:
@@ -163,6 +165,8 @@ def _escenas_de_cambio(provider: StacProvider, bbox: Any, date_a: str, date_b: s
         d0, d1 = str(d - timedelta(days=window_days)), str(d + timedelta(days=window_days))
         scenes = provider.search(bbox_polygon(bbox), d0, d1,
                                  _eng()._effective_cloud(max_cloud_pct, limits), 10)
+        if scene_id:
+            scenes = _eng()._filter_requested_scene(provider, scenes, scene_id)
         return _eng().select_scene(scenes, bbox)
 
     # Las DOS búsquedas en paralelo, y las guardas ANTES de leer ningún COG
@@ -171,8 +175,8 @@ def _escenas_de_cambio(provider: StacProvider, bbox: Any, date_a: str, date_b: s
     # bandas eran cuatro lecturas remotas tiradas.
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=2) as _pool:
-        _fa = _pool.submit(_scene_for, date_a)
-        _fb = _pool.submit(_scene_for, date_b)
+        _fa = _pool.submit(_scene_for, date_a, ids[0])
+        _fb = _pool.submit(_scene_for, date_b, ids[1])
         scene_a, cont_a = _fa.result()
         scene_b, cont_b = _fb.result()
 
@@ -253,12 +257,13 @@ def _degradado(contenidas: bool, reprojected: bool) -> str | None:
 
 def run_change(provider: StacProvider, aoi_geojson: dict, date_a: str,
                date_b: str, window_days: int, limits: Limits,
-               max_cloud_pct: float | None = None, on_scene=None) -> dict:
+               max_cloud_pct: float | None = None, on_scene=None,
+               scene_a_id: str | None = None, scene_b_id: str | None = None) -> dict:
     bbox = aoi_bbox(aoi_geojson)
     check_aoi(bbox, limits)
 
     scene_a, cont_a, scene_b, cont_b = _escenas_de_cambio(provider, bbox, date_a, date_b, window_days,
-                                                          limits, max_cloud_pct)
+                                                          limits, max_cloud_pct, (scene_a_id, scene_b_id))
 
     # Ya pasadas las guardas: AHORA sí se leen las cuatro bandas. Las dos ventanas
     # en paralelo — en serie, `change` rozaba el read-timeout del cliente (#22);
