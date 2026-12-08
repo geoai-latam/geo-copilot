@@ -101,3 +101,18 @@ def test_escoge_la_escena_con_mas_area_valida_no_la_menos_nublada(monkeypatch):
     r = vista_previa.run_preview(Prov(), AOI, Limits(), max_px=64)
     assert r["escena"]["id"] == "S2B_LIMPIA"
     assert {e["id"]: e["valido_en_aoi_pct"] for e in r["escenas_probadas"]}["S2A_TAPADA"] < 20
+
+
+def test_un_punto_se_mira_en_su_cuadro():
+    caja = vista_previa.cuadro_si_es_punto({"type": "Point", "coordinates": [-76.528, 1.030]}, 500)
+    (x0, y0), (x1, _), (_, y1) = caja["coordinates"][0][0], caja["coordinates"][0][1], caja["coordinates"][0][2]
+    assert abs((x1 - x0) * 111_320 - 1000) < 5 and abs((y1 - y0) * 110_574 - 1000) < 5
+    fc = {"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {},
+                                                     "geometry": {"type": "Point", "coordinates": [-76.5, 1.0]}}]}
+    assert vista_previa.cuadro_si_es_punto(fc, 500)["type"] == "Polygon"
+    assert vista_previa.cuadro_si_es_punto(AOI, 500) is AOI            # un polígono queda igual
+
+
+def test_preview_desde_un_punto(bandas):
+    r = vista_previa.run_preview(_Proveedor(), {"type": "Point", "coordinates": [-74.095, 4.605]}, Limits(), max_px=64)
+    assert r["png_b64"] and r["bounds"]

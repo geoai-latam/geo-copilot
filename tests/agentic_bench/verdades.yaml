@@ -272,7 +272,7 @@
     answer_numbers: [{rango: [14.0, 14.4]}]
     tool_regex: "lugares"
 
-# ------------------------------------------------------------- MCP imagery (2)
+# ------------------------------------------------------------- MCP imagery (8)
 # Red a Planetary Computer: flaky (su fallo no baja el score principal).
 - id: v-img-ndvi-chia
   category: imagery
@@ -295,6 +295,56 @@
     has_imagery: true
     tool_regex: "lugares"
 
+# Capas globales sobre el LÍMITE OFICIAL (lugares-mcp), medidas el 2026-12-08 llamando la tool directo.
+- id: v-img-bosque-mocoa
+  category: imagery
+  flaky: true
+  query: "¿cuánto bosque tenía Mocoa en 2020 según el mapa de bosques de referencia de la Unión Europea?"
+  medida: "JRC GFC2020 V4 sobre el límite de Mocoa (133.085 ha): 109.097 ha de bosque (Hansen ≥10 %: 126.604)"
+  expected:
+    success: true
+    tool_regex: "imagery_forest"
+    answer_numbers: [{rango: [105000, 113000]}]
+
+- id: v-img-dosel-mocoa
+  category: imagery
+  flaky: true
+  query: "¿qué porcentaje de Mocoa tiene árboles de más de 5 metros de alto?"
+  medida: "CHMv2 de Meta/WRI sobre el límite de Mocoa: 85,06 % ≥ 5 m (media 11,5 m)"
+  expected:
+    success: true
+    tool_regex: "imagery_canopy"
+    answer_numbers: [{rango: [83.0, 87.0]}]
+
+- id: v-img-urbano-funza
+  category: imagery
+  flaky: true
+  query: "¿cuántas hectáreas construidas ganó Funza entre 2000 y 2020?"
+  medida: "GHS-BUILT-S R2023A sobre el límite de Funza (7.121 ha): +241,5 ha (2000→2020), +105 %"
+  expected:
+    success: true
+    tool_regex: "imagery_urban"
+    answer_numbers: [{rango: [230, 255]}]
+
+- id: v-img-quema-nemocon
+  category: imagery
+  flaky: true
+  query: "¿cuántas hectáreas se quemaron en Nemocón con los incendios de enero de 2024?"
+  medida: "dNBR S2 23-ene → 12-feb-2024 sobre el límite (9.509 ha, 3,8 % sin dato): 1.513 ha con dNBR ≥ 0,1; 1.356 tras restar el secado general"
+  expected:
+    success: true
+    tool_regex: "imagery_burn"
+    answer_numbers: [{rango: [1200, 1700]}]
+
+- id: v-img-mineria-albania
+  category: imagery
+  flaky: true
+  query: "¿hay señales de minería a cielo abierto nueva entre 2018 y 2024 en Albania, La Guajira?"
+  medida: "embeddings AlphaEarth + WorldCover + GSW sobre el límite: 113 ha de indicio fuera de cauce (parche mayor 86 ha en -72,551 / 11,121), 11,7 ha en cauce"
+  expected:
+    success: true
+    tool_regex: "imagery_mining"
+    answer_numbers: [{rango: [100, 125]}]
 - id: v-img-vista-rio-mocoa
   category: imagery
   flaky: true
