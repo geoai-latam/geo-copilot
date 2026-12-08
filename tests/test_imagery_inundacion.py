@@ -91,10 +91,9 @@ def radar(monkeypatch, tmp_path):
         (antes if "08-20" in href else despues).copy(), _TR, "EPSG:32618", bbox))
     monkeypatch.setattr(inundacion, "rejilla_de", lambda href, bbox: engine.BandWindow(
         np.full((40, 40), np.nan, "float32"), _TR, "EPSG:32618", bbox))
-    monkeypatch.setattr(inundacion, "pendiente_en", lambda rejilla, bbox: pend)
     alto = np.zeros((40, 40), "float32")
     alto[32:35, 5:10] = 40.0
-    monkeypatch.setattr(inundacion.hand, "hand_en", lambda rejilla, bbox: alto)
+    monkeypatch.setattr(inundacion.hand, "relieve_en", lambda rejilla, bbox: (pend, alto))
 
 
 def test_hectareas_por_categoria(radar):
@@ -151,3 +150,14 @@ def test_antes_despues_pendiente_y_hand_van_sobre_una_rejilla(monkeypatch):
     inundacion.leer_pasada([{"vv": "a1"}, {"vv": "a2"}], (0, 0, 1, 1))
     inundacion.leer_pasada([{"vv": "d1"}], (0, 0, 1, 1), rej)
     assert dict(vistas) == {"a1": None, "a2": rej, "d1": rej}   # el primero por ventana (define rej), el resto sobre ella
+
+
+def test_el_corte_se_abre_en_la_overview_que_no_es_mas_gruesa_que_la_rejilla():
+    from types import SimpleNamespace
+
+    from affine import Affine
+
+    ds = SimpleNamespace(res=(10.0, 10.0), overviews=lambda b: [2, 4, 8, 16])
+    nivel = [inundacion._nivel_overview(ds, SimpleNamespace(transform=Affine(px, 0, 0, 0, -px, 0)))
+             for px in (10.0, 15.0, 20.0, 35.0, 40.0, 500.0)]
+    assert nivel == [None, None, 0, 0, 1, 3]   # 0 = overview 2×; 500 m: la más gruesa que hay (16×)

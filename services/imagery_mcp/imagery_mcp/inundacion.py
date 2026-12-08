@@ -111,8 +111,10 @@ def _ventana(ds: Any, bbox: tuple) -> tuple[Any, tuple[int, int], Any]:
     from rasterio.warp import transform_bounds
     from rasterio.windows import from_bounds
 
+    from imagery_mcp.radar import factor_de_lectura
+
     v = from_bounds(*transform_bounds("EPSG:4326", ds.crs, *bbox), ds.transform).round_offsets().round_lengths()
-    f = max(1.0, v.width / MAX_PX, v.height / MAX_PX)
+    f = factor_de_lectura(max(v.width, v.height), MAX_PX)   # potencia de 2: GDAL lee la overview justa
     forma = (max(1, int(v.height / f)), max(1, int(v.width / f)))
     return v, forma, ds.window_transform(v) * Affine.scale(v.width / forma[1], v.height / forma[0])
 
@@ -146,6 +148,15 @@ def leer_pasada(cortes: list[dict], bbox: tuple, rejilla: Any = None) -> Any:
     return base
 
 
+def _nivel_overview(ds: Any, rejilla: Any) -> int | None:
+    """El nivel de overview del COG (0 = 2×) que no es más grueso que la rejilla; None = resolución nativa."""
+    import math
+
+    f = abs(rejilla.transform.a) / abs(ds.res[0])
+    n = int(math.floor(math.log2(f) + 1e-6)) if f >= 2 else 0
+    return min(n, len(ds.overviews(1))) - 1 if n >= 1 else None
+
+
 def leer_vv(href: str, bbox: tuple, rejilla: Any = None) -> Any:
     """VV en dB (NaN sin dato). Sin `rejilla`, en la de la escena (≤ MAX_PX); con ella, reproyectado
     exactamente a esa rejilla (BandWindow). Reintenta re-firmando (SAS vencido)."""
@@ -159,12 +170,17 @@ def leer_vv(href: str, bbox: tuple, rejilla: Any = None) -> Any:
     ultimo: Exception | None = None
     for _ in range(3):
         try:
-            with rasterio.Env(**eng._GDAL_ENV, **_ENV_S1), rasterio.open(_firmar(href)) as ds:
+            with rasterio.Env(**eng._GDAL_ENV, **_ENV_S1), rasterio.open(_firmar(href)) as ds0:
+                # sobre una rejilla más gruesa, el corte se abre en su overview (el warp no baja los 10 m)
+                nivel = _nivel_overview(ds0, rejilla) if rejilla is not None else None
+                ds = rasterio.open(_firmar(href), overview_level=nivel) if nivel is not None else ds0
                 if rejilla is not None:
                     alto, ancho = rejilla.data.shape
                     with WarpedVRT(ds, crs=rejilla.crs, transform=rejilla.transform, width=ancho, height=alto,
                                    resampling=Resampling.bilinear, nodata=0) as vrt:
                         lineal, t, crs = vrt.read(1).astype("float64"), rejilla.transform, rejilla.crs
+                    if ds is not ds0:
+                        ds.close()
                 else:
                     v, forma, t = _ventana(ds, bbox)
                     lineal = ds.read(1, window=v, out_shape=forma, boundless=True, fill_value=0,
@@ -192,21 +208,6 @@ def otsu(valores: np.ndarray, rango: tuple[float, float] = (-30.0, 0.0), cubos: 
     m0 = np.cumsum(hist * centros) / np.maximum(w0, 1)
     m1 = (np.sum(hist * centros) - np.cumsum(hist * centros)) / np.maximum(w1, 1)
     return float(centros[np.argmax(w0 * w1 * (m0 - m1) ** 2)])
-
-
-def pendiente_en(rejilla: Any, bbox: tuple) -> np.ndarray:
-    """Pendiente (grados) del DEM Copernicus en la rejilla del radar."""
-    from rasterio.enums import Resampling
-    from rasterio.warp import reproject
-
-    from imagery_mcp import terreno
-
-    dem, t, (dx, dy) = terreno.leer_zona(bbox)
-    pend = terreno.pendiente(dem, dx, dy).astype("float32")
-    out = np.full(rejilla.data.shape, np.nan, dtype="float32")
-    reproject(pend, out, src_transform=t, src_crs="EPSG:4326", dst_transform=rejilla.transform,
-              dst_crs=rejilla.crs, resampling=Resampling.bilinear, src_nodata=np.nan, dst_nodata=np.nan)
-    return out
 
 
 def _umbral(despues: np.ndarray, pedido: float | None) -> tuple[float, str]:
@@ -260,9 +261,8 @@ def run_flood(aoi_geojson: dict, limits: Any, *, event_date: str, days_before: i
     with ThreadPoolExecutor(max_workers=4) as pool:   # todo sobre la misma rejilla, a la vez
         f_a = pool.submit(leer_pasada, antes, bbox)     # su primer corte define `rej`: misma rejilla
         f_d = pool.submit(leer_pasada, despues, bbox, rej)
-        f_p = pool.submit(pendiente_en, rej, bbox)
-        f_h = pool.submit(hand.hand_en, rej, bbox)
-        a, d, pend, alto = f_a.result(), f_d.result(), f_p.result(), f_h.result()
+        f_t = pool.submit(hand.relieve_en, rej, bbox)   # pendiente y HAND de una sola lectura del DEM
+        a, d, (pend, alto) = f_a.result(), f_d.result(), f_t.result()
     umbral, criterio = _umbral(d.data, water_threshold_db)
     mapa = _clasificar(a.data, d.data, umbral, pend, alto)
     ha = abs(a.transform.a * a.transform.e) / 1e4
