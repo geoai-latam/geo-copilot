@@ -12,6 +12,7 @@ from geo_mcp_kit import geo_meta, geo_result, raster_tiles, stats
 from mcp.types import ToolAnnotations
 
 from imagery_mcp import bandmath, lienzo
+from imagery_mcp.aoi import recortar_al_aoi
 from imagery_mcp.lectura import bandas_de, cloud_mask_payload, elegir_escena, leer_bandas
 
 #: Todas las bandas de reflectancia que puede traer alguna colección (para validar antes de buscar).
@@ -61,7 +62,7 @@ def run_band_math(provider: Any, aoi_geojson: dict, limits: Any, *, expression: 
         raise eng.ImageryError(f"la colección no trae {faltan}; bandas de esta escena: {sorted(bandas_de(el.scene))}")
     leidas = leer_bandas(provider, el.scene, usadas, el.bbox, limits)
     try:
-        datos = bandmath.evaluar(arbol, leidas.valores)
+        datos = recortar_al_aoi(bandmath.evaluar(arbol, leidas.valores), aoi_geojson, leidas.transform, leidas.crs)
     except bandmath.FormulaInvalida as exc:
         raise eng.ImageryError(str(exc)) from None
     descartados = bandmath.fuera_de_dominio(datos, (receta or {}).get("dominio"))

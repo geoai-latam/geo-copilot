@@ -79,6 +79,10 @@ def check_aoi(bbox: tuple[float, float, float, float], limits: Limits) -> None:
 def check_lado(bbox: tuple[float, float, float, float], grados: float, que: str) -> None:
     """Tope por LADO para las tools que leen capas globales y bajan de resolución solas: un municipio
     entero (Mocoa: ~3.800 km² de recuadro) no cabe en `aoi_max_km2`, pensado para leer Sentinel a 10 m."""
+    if bbox[2] - bbox[0] < 1e-6 or bbox[3] - bbox[1] < 1e-6:
+        # un punto o una línea recta: devolver «0 ha» parecería una respuesta (Albania como punto: «0 indicios»)
+        raise _eng().ImageryError(f"{que} necesita un ÁREA (polígono): llegó un punto o una línea sin área. "
+                                  "Pide el límite del lugar (p. ej. lugares_limite) y pásalo")
     if bbox[2] - bbox[0] > grados or bbox[3] - bbox[1] > grados:
         raise _eng().ImageryError(f"la zona pasa de {grados:g}° de lado (~{grados * 111:.0f} km): pide {que} "
                                   "de un área más pequeña o divídela")
@@ -120,3 +124,29 @@ def rango_fechas(date_from: str | None, date_to: str | None, limits: Limits) -> 
     if d0 > d1:
         raise _eng().ImageryError(f"date_from ({d0}) es posterior a date_to ({d1})")
     return str(d0), str(d1)
+
+
+def dentro_del_aoi(forma, aoi_geojson: dict, transform, crs):
+    """True dentro del POLÍGONO del AOI en una rejilla (un punto o una línea: todo True)."""
+    import numpy as np
+    from rasterio.features import geometry_mask
+    from rasterio.warp import transform_geom
+
+    if aoi_geojson.get("type") == "FeatureCollection":
+        geoms = [f.get("geometry") for f in aoi_geojson.get("features") or []]
+    else:
+        geoms = [aoi_geojson.get("geometry") if aoi_geojson.get("type") == "Feature" else aoi_geojson]
+    poligonos = [transform_geom("EPSG:4326", crs, g) for g in geoms
+                 if g and g.get("type") in ("Polygon", "MultiPolygon")]
+    if not poligonos:
+        return np.ones(forma, dtype=bool)
+    return geometry_mask(poligonos, out_shape=forma, transform=transform, invert=True)
+
+
+def recortar_al_aoi(datos, aoi_geojson: dict, transform, crs):
+    """NaN fuera del POLÍGONO (no del recuadro): sin esto un municipio se medía con su recuadro entero
+    (Nemocón: 15.800 ha «medidas» para 9.509 ha oficiales). Un punto o una línea dejan el recuadro."""
+    import numpy as np
+
+    dentro = dentro_del_aoi(datos.shape[-2:], aoi_geojson, transform, crs)
+    return np.where(dentro, datos, np.nan).astype(datos.dtype)

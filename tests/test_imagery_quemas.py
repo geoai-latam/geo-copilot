@@ -15,7 +15,7 @@ from imagery_mcp.config import Limits
 from imagery_mcp.providers import BandScaling, Scene
 from rasterio.transform import from_origin
 
-AOI = {"type": "Polygon", "coordinates": [[[-74.1, 4.6], [-74.09, 4.6], [-74.09, 4.61], [-74.1, 4.61], [-74.1, 4.6]]]}
+AOI = {"type": "Polygon", "coordinates": [[[-74.11, 4.6], [-74.09, 4.6], [-74.09, 4.62], [-74.11, 4.62], [-74.11, 4.6]]]}   # cubre los rasters falsos (600000 E, 510000 N, 18N)
 _TR = from_origin(600000, 510000, 10, 10)
 
 
@@ -109,3 +109,17 @@ def test_offset_fenologico_quita_el_secado_de_la_estacion():
     assert off["dnbr"] == pytest.approx(0.12)
     assert int(((dnbr - off["dnbr"]) >= quemas.QUEMADO_DESDE).sum()) == 10   # sin offset serían 100
     assert quemas._offset_fenologico(np.full((2, 2), np.nan)) is None
+
+
+def test_mide_dentro_del_poligono_no_del_recuadro():
+    """Nemocón medía su recuadro (15.800 ha) y no su límite (9.509 ha): fuera del polígono es NaN."""
+    from imagery_mcp.aoi import recortar_al_aoi
+    from rasterio.warp import transform
+
+    tr = from_origin(600000, 510000, 10, 10)
+    (x0, x1), (y0, y1) = transform("EPSG:32618", "EPSG:4326", [600000, 600200], [510000, 509000])
+    tri = {"type": "Polygon", "coordinates": [[[x0, y0], [x1, y0], [x0, y1], [x0, y0]]]}   # triángulo: mitad
+    datos = recortar_al_aoi(np.ones((100, 20), "float32"), tri, tr, "EPSG:32618")
+    assert 0.4 < np.isfinite(datos).mean() < 0.6
+    assert np.isfinite(recortar_al_aoi(np.ones((5, 5), "float32"), {"type": "Point", "coordinates": [x0, y0]},
+                                       tr, "EPSG:32618")).all()
