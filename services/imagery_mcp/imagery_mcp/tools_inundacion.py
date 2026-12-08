@@ -7,6 +7,7 @@ from typing import Any
 from geo_mcp_kit import geo_meta, geo_result, raster_tiles, table
 from mcp.types import ToolAnnotations
 
+from imagery_mcp import lienzo
 from imagery_mcp.inundacion import run_flood
 
 
@@ -15,9 +16,9 @@ def resultado(r: dict) -> dict:
         return r
     ras = r["raster"]
     titulo = f"Inundación (radar) {r['escena_antes']['fecha']}→{r['escena_despues']['fecha']}"
-    leyenda = {"type": "categories", "field": "agua", "items": [
+    leyenda = lienzo.leyenda_categorias("agua", [
         {"label": "inundación nueva", "index": 3}, {"label": "agua permanente", "index": 0},
-        {"label": "agua que se retiró", "index": 2}]}
+        {"label": "agua que se retiró", "index": 2}])
     filas = [{"categoria": k.replace("_", " "), "ha": v} for k, v in r["ha"].items()]
     return geo_result([raster_tiles(titulo, ras["url_template"], bounds=ras.get("bounds"), legend=leyenda),
                        table(["categoria", "ha"], filas, name="Hectáreas de agua")],

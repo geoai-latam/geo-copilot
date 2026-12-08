@@ -8,6 +8,7 @@ from geo_mcp_kit import geo_meta, geo_result, raster_tiles, table
 from mcp.types import ToolAnnotations
 
 from imagery_mcp import embeddings_ops as ops
+from imagery_mcp import lienzo
 
 _AREAS = ["Polygon", "MultiPolygon"]
 
@@ -58,7 +59,6 @@ def registrar(mcp, wrap, limits) -> None:
         sobre los embeddings AlphaEarth del año. Devuelve el mapa de clases, hectáreas y % por clase y la
         exactitud de validación cruzada (dejar-uno-fuera) de los puntos dados."""
         r = wrap(ops.run_classify, aoi_geojson, samples_geojson, limits, year=int(year), label_field=label_field, k=int(k))
-        leyenda = {"type": "categories", "field": label_field,
-                   "items": [{"label": c["clase"], "index": c["color_indice"]} for c in r.get("clases", [])]}
+        leyenda = lienzo.leyenda_categorias(label_field, [{"label": c["clase"], "index": c["color_indice"]} for c in r.get("clases", [])])
         return resultado(r, "Clasificación por embeddings", "Hectáreas por clase",
                          ["clase", "muestras", "ha", "pct"], leyenda)
