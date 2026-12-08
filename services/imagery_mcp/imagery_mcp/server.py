@@ -36,6 +36,7 @@ from imagery_mcp import (
     tools_quemas,
     tools_series,
     tools_terreno,
+    tools_vista_previa,
     vista,
 )
 from imagery_mcp.aoi import aoi_bbox, bbox_area_km2, rango_fechas
@@ -432,6 +433,7 @@ tools_pares.registrar(mcp, _wrap, provider, settings.limits)
 tools_series.registrar(mcp, _wrap, provider, settings.limits)
 tools_compuesto.registrar(mcp, _wrap, provider, settings.limits)
 tools_quemas.registrar(mcp, _wrap, provider, settings.limits)
+tools_vista_previa.registrar(mcp, _wrap, provider, settings.limits)
 
 
 # ---------------------------------------------------------------------------

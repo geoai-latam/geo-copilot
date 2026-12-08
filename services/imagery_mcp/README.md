@@ -34,6 +34,7 @@ roadmap GEO_COPILOT). Spec completo: `docs/SPEC_C3_IMAGERY_MCP_2026-07-19.md`.
 | `imagery_time_series` | compute | serie de un índice por AOI (≤24 fechas, ≤3 años): media/p10/p50/p90 y % válido por fecha, mensual y fenología (pico, amplitud, Theil–Sen) |
 | `imagery_cloudfree_composite` | compute | mediana sin nubes de ≤12 escenas (color real o índice), cobertura frente a la mejor escena sola + capa `/tiles-res/` |
 | `imagery_burn_severity` | compute | severidad de quema por dNBR: ha por clase USGS, RBR, offset fenológico; con solo `event_date` elige el par + capa `/tiles-res/` |
+| `imagery_preview` | read | PNG del AOI (≤1024 px, p2–p98) como `ImageContent` del MCP para que un modelo con visión lo mire; gris = nube/sin dato |
 
 ## Teselas (contrato de la capa visual)
 
