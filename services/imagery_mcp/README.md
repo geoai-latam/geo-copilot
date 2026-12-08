@@ -39,6 +39,7 @@ roadmap GEO_COPILOT). Spec completo: `docs/SPEC_C3_IMAGERY_MCP_2026-07-19.md`.
 | `imagery_embeddings_change` | compute | AlphaEarth: cambio entre dos años (1 − coseno del mismo píxel), ha por umbral, sin nubes ni estación |
 | `imagery_embeddings_classify` | compute | AlphaEarth: clasificación con pocos puntos (k vecinos), ha por clase y exactitud dejar-uno-fuera |
 | `imagery_flood_sar` | compute | inundación por radar S1 (misma órbita, todos los cortes de la pasada, Otsu o umbral pedido, laderas >5° fuera): ha nueva / permanente / retirada + capa |
+| `imagery_forest_check` | compute | bosque y pérdida desde una fecha de corte (EUDR 2020-12-31) con JRC GFC2020 + Hansen v1.13 + JRC TMF en la misma rejilla: ha por fuente, pérdida por año, acuerdo JRC–Hansen + mapa. Hechos, no veredicto |
 
 ## Teselas (contrato de la capa visual)
 
