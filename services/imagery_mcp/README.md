@@ -38,7 +38,7 @@ roadmap GEO_COPILOT). Spec completo: `docs/SPEC_C3_IMAGERY_MCP_2026-07-19.md`.
 | `imagery_embeddings_similar` | compute | AlphaEarth (Google DeepMind, CC BY 4.0, 2017–2025): lugares parecidos a un ejemplo, ha por umbral de similitud |
 | `imagery_embeddings_change` | compute | AlphaEarth: cambio entre dos años (1 − coseno del mismo píxel), ha por umbral, sin nubes ni estación |
 | `imagery_embeddings_classify` | compute | AlphaEarth: clasificación con pocos puntos (k vecinos), ha por clase y exactitud dejar-uno-fuera |
-| `imagery_flood_sar` | compute | inundación por radar S1 (misma órbita, todos los cortes de la pasada, Otsu o umbral pedido, laderas >5° fuera): ha nueva / permanente / retirada + capa |
+| `imagery_flood_sar` | compute | inundación por radar S1 (misma órbita, todos los cortes de la pasada, Otsu o umbral pedido, laderas >5° y terreno >15 m sobre su cauce (HAND) fuera; ~40 s): ha nueva / permanente / retirada + capa |
 | `imagery_forest_check` | compute | bosque y pérdida desde una fecha de corte (EUDR 2020-12-31) con JRC GFC2020 + Hansen v1.13 + JRC TMF en la misma rejilla: ha por fuente, pérdida por año, acuerdo JRC–Hansen + mapa. Hechos, no veredicto |
 | `imagery_canopy_height` | compute | altura del dosel con el CHMv2 de Meta/WRI (~1 m, CC BY 4.0): media y percentiles, ha por clase de altura y sobre un umbral (5 m FAO), % sin dato + mapa |
 | `imagery_urban_growth` | compute | superficie construida 1975–2030 con GHS-BUILT-S R2023A del JRC (~90 m; 2025 y 2030 proyectados): serie por época, cambio entre dos años (ha, %, tasa anual) + mapa de crecimiento |
