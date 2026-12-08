@@ -55,6 +55,28 @@ roadmap GEO_COPILOT). Spec completo: `docs/SPEC_C3_IMAGERY_MCP_2026-07-19.md`.
 | `imagery_pixel` | compute | El valor de CADA banda de una escena en un punto (GeoJSON Point): reflectancia de B01…B12, AOT, vapor de agua, la clase SCL y la probabilidad de nubes/nieve, más los índices… |
 | `imagery_band_histogram` | compute | Histograma y percentiles 2/98 de hasta 6 bandas de una escena entera (reflectancia; la 'scl' da el % de cada clase: nubes, sombra, agua, vegetación…) |
 
+## Indicios de minería: muestra etiquetada (2026-12-08)
+
+El parche mayor fuera de cauce de cada municipio (`imagery_mining_signals` 2018→2024 sobre el límite
+oficial), cruzado con la ANM (títulos y solicitudes, vía Terrnova) y mirado con `imagery_preview`:
+
+| municipio | parche | ANM | lectura |
+|---|---|---|---|
+| La Jagua de Ibirico (×2) | 117 y 98 ha | títulos 283-95 y 078-88, carbón, explotación | mina |
+| La Jagua de Ibirico (3.º) | 49 ha | sin título ni solicitud | tajo con pozo inundado: mina sin título vigente |
+| Albania | 113 ha en total | título 00-1976 (Cerrejón) | mina |
+| Montelíbano | 3,2 ha | L853005, níquel (Cerro Matoso) | mina (el tajo es anterior a 2018: cambio pequeño) |
+| Zaragoza | 3,0 ha | HHXB-04, oro, explotación | mina |
+| Buriticá | 7,8 ha | P7495011, oro, explotación | mina |
+| Villanueva (Casanare) | 2,7 ha | IGB-09001, arenas y gravas | mina de material de arrastre |
+| Segovia | 2,2 ha | solicitud ARE-512271 (reserva especial, oro) | minería en trámite |
+| Condoto | 3,3 ha | solicitud de legalización LJQ-14131 (oro, platino) | minería en trámite |
+| Funza | 4,1 ha | nada | **falso positivo**: bodegas nuevas |
+| Chía | 2,6 ha | nada | **falso positivo**: urbanización |
+
+10 de 12 son minería (7 con título); los falsos positivos son obras en zonas urbanas o de expansión,
+y la descripción de la tool lo dice. El parche en cauce (río o minería aluvial) se reporta aparte.
+
 ## Teselas (contrato de la capa visual)
 
 Las tools que producen una capa visual (`ndvi`, `change`, `composite`) devuelven un
