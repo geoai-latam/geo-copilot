@@ -35,6 +35,9 @@ roadmap GEO_COPILOT). Spec completo: `docs/SPEC_C3_IMAGERY_MCP_2026-07-19.md`.
 | `imagery_cloudfree_composite` | compute | mediana sin nubes de ≤12 escenas (color real o índice), cobertura frente a la mejor escena sola + capa `/tiles-res/` |
 | `imagery_burn_severity` | compute | severidad de quema por dNBR: ha por clase USGS, RBR, offset fenológico; con solo `event_date` elige el par + capa `/tiles-res/` |
 | `imagery_preview` | read | PNG del AOI (≤1024 px, p2–p98) como `ImageContent` del MCP para que un modelo con visión lo mire; gris = nube/sin dato |
+| `imagery_embeddings_similar` | compute | AlphaEarth (Google DeepMind, CC BY 4.0, 2017–2025): lugares parecidos a un ejemplo, ha por umbral de similitud |
+| `imagery_embeddings_change` | compute | AlphaEarth: cambio entre dos años (1 − coseno del mismo píxel), ha por umbral, sin nubes ni estación |
+| `imagery_embeddings_classify` | compute | AlphaEarth: clasificación con pocos puntos (k vecinos), ha por clase y exactitud dejar-uno-fuera |
 
 ## Teselas (contrato de la capa visual)
 
