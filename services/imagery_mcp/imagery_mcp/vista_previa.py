@@ -1,0 +1,109 @@
+"""VISTA PREVIA para que un modelo multimodal MIRE la imagen: un PNG pequeño (≤ 1024 px de lado) del AOI
+en color o como índice, con estiramiento p2–p98 (el que haría un analista para verla bien), devuelto
+como contenido de imagen del MCP junto con los hechos de la escena.
+
+Mirar sirve para lo que las cifras no dicen: si la «pérdida» es una nube mal enmascarada, si hay
+una mina, un río desbordado, un trazado nuevo. El modelo describe; las cifras siguen saliendo de las
+tools de medición. La nube enmascarada se pinta transparente (gris en el PNG) para que no se confunda
+con suelo desnudo.
+"""
+
+from __future__ import annotations
+
+import base64
+from typing import Any
+
+import numpy as np
+
+from imagery_mcp.lectura import cloud_mask_payload, elegir_escena, leer_bandas
+from imagery_mcp.tiles_render import _COMPOSITES
+
+MAX_LADO = 1024
+_GRIS = 96   # lo enmascarado (nube, nodata) en el PNG: gris neutro, no negro ni blanco
+
+
+def _eng():
+    from imagery_mcp import engine
+
+    return engine
+
+
+def estirar(valores: np.ndarray, valido: np.ndarray) -> tuple[np.ndarray, list[float]]:
+    """0–255 con el estiramiento p2–p98 de los píxeles válidos (devuelve también el rango usado)."""
+    v = valores[valido]
+    lo, hi = (float(np.percentile(v, 2)), float(np.percentile(v, 98))) if v.size else (0.0, 1.0)
+    escala = np.clip((np.nan_to_num(valores) - lo) / max(1e-9, hi - lo), 0, 1)
+    return (escala * 255).astype("uint8"), [round(lo, 4), round(hi, 4)]
+
+
+def _color(bandas: dict[str, np.ndarray], nombres: tuple[str, ...], valido: np.ndarray) -> tuple[np.ndarray, list]:
+    canales, rangos = zip(*(estirar(bandas[n], valido) for n in nombres), strict=True)
+    return np.stack(canales), list(rangos)
+
+
+def _indice(producto: str, bandas: dict[str, np.ndarray]) -> tuple[np.ndarray, np.ndarray, dict]:
+    from rio_tiler.colormap import cmap
+
+    from imagery_mcp import bandmath
+    from imagery_mcp.series import expresion_de
+
+    expr, ficha = expresion_de(producto)
+    arbol, _ = bandmath.analizar(expr, set(bandas))
+    datos = bandmath.evaluar(arbol, bandas)
+    bandmath.fuera_de_dominio(datos, ficha.get("dominio"))
+    lo, hi = ficha.get("rango", (-1.0, 1.0))
+    gris = (np.clip((np.nan_to_num(datos) - lo) / max(1e-9, hi - lo), 0, 1) * 255).astype("uint8")
+    paleta = cmap.get(ficha.get("colormap", "rdylgn"))
+    tabla = np.array([paleta[i][:3] for i in range(256)], "uint8")
+    rgb = np.moveaxis(tabla[gris], -1, 0)
+    return rgb, np.isfinite(datos), {"formula": expr, "rango": [lo, hi], "colormap": ficha.get("colormap"),
+                                     "lectura": ficha.get("lectura")}
+
+
+def _png(rgb: np.ndarray, valido: np.ndarray) -> bytes:
+    from rio_tiler.models import ImageData
+
+    rgb = np.where(valido[None], rgb, _GRIS).astype("uint8")
+    return ImageData(rgb).render(img_format="PNG", add_mask=False)
+
+
+def _bandas_de(producto: str) -> list[str]:
+    if producto in _COMPOSITES:
+        return list(_COMPOSITES[producto])
+    from imagery_mcp import bandmath
+    from imagery_mcp.series import expresion_de
+    from imagery_mcp.tools_bandmath import UNIVERSO
+
+    return bandmath.analizar(expresion_de(producto)[0], set(UNIVERSO))[1]
+
+
+def run_preview(provider: Any, aoi_geojson: dict, limits: Any, *, product: str = "true_color",
+                date_from: str | None = None, date_to: str | None = None, scene_id: str | None = None,
+                max_cloud_pct: float | None = None, collection: str | None = None, max_px: int = 512) -> dict:
+    eng = _eng()
+    lado = max(64, min(int(max_px), MAX_LADO))
+    nombres = _bandas_de(product)
+    el = elegir_escena(provider, aoi_geojson, date_from, date_to, scene_id, limits, max_cloud_pct, collection)
+    leidas = leer_bandas(provider, el.scene, nombres, el.bbox, limits, max_lado_px=lado)
+    valido = np.all([np.isfinite(leidas.valores[n]) for n in nombres], axis=0)
+    if product in _COMPOSITES:
+        rgb, rangos = _color(leidas.valores, tuple(nombres), valido)
+        pintura: dict[str, Any] = {"bandas_rgb": nombres, "estiramiento_p2_p98": rangos}
+    else:
+        rgb, valido_i, pintura = _indice(product, leidas.valores)
+        valido &= valido_i
+    if not valido.any():
+        raise eng.ImageryError("la vista quedó vacía: todo el AOI está bajo nube o sin dato en esa escena")
+    png = _png(rgb, valido)
+    plano = eng.BandWindow(leidas.valores[nombres[0]], leidas.transform, leidas.crs, el.bbox)
+    return {
+        "png_b64": base64.b64encode(png).decode(),
+        "producto": product, "pintura": pintura,
+        "escena": eng.scene_payload(el.scene, el.bbox, el.contained),
+        "pixeles": {"alto": int(rgb.shape[1]), "ancho": int(rgb.shape[2]),
+                    "metros_por_pixel": round(abs(leidas.transform.a), 1)},
+        "cloud_mask": cloud_mask_payload(leidas.cloud_pct_masked),
+        "pct_px_sin_dato": round(100.0 * float((~valido).mean()), 1),
+        "gris_es": "nube enmascarada o sin dato (no es suelo)",
+        "bounds": eng._window_bounds4326(plano, el.bbox),
+    }
