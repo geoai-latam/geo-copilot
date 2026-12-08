@@ -116,11 +116,14 @@ def _mascara(aoi: dict, tr: Any, forma: tuple[int, int]) -> np.ndarray:
     from rasterio.features import geometry_mask
     from rasterio.warp import transform_geom
 
-    geom = aoi.get("geometry", aoi) if aoi.get("type") == "Feature" else aoi
-    if geom.get("type") not in ("Polygon", "MultiPolygon"):
+    from imagery_mcp.aoi import geometrias
+
+    # antes una FeatureCollection medía el RECUADRO entero sin avisar
+    poligonos = [transform_geom("EPSG:4326", "EPSG:3857", g) for g in geometrias(aoi)
+                 if g.get("type") in ("Polygon", "MultiPolygon")]
+    if not poligonos:
         return np.ones(forma, dtype=bool)
-    return geometry_mask([transform_geom("EPSG:4326", "EPSG:3857", geom)], out_shape=forma, transform=tr,
-                         invert=True, all_touched=True)
+    return geometry_mask(poligonos, out_shape=forma, transform=tr, invert=True, all_touched=True)
 
 
 def _clases(h: np.ndarray, ha: np.ndarray) -> list[dict]:

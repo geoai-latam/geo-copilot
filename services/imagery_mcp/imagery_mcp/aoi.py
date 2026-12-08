@@ -126,18 +126,24 @@ def rango_fechas(date_from: str | None, date_to: str | None, limits: Limits) -> 
     return str(d0), str(d1)
 
 
+def geometrias(geojson: dict) -> list[dict]:
+    """Las geometrías de un Geometry, Feature o FeatureCollection (el límite de lugares-mcp es una FC)."""
+    if geojson.get("type") == "FeatureCollection":
+        feats = geojson.get("features") or []
+        return [g for f in feats if (g := (f or {}).get("geometry"))]
+    if geojson.get("type") == "Feature":
+        return [geojson["geometry"]] if geojson.get("geometry") else []
+    return [geojson]
+
+
 def dentro_del_aoi(forma, aoi_geojson: dict, transform, crs):
     """True dentro del POLÍGONO del AOI en una rejilla (un punto o una línea: todo True)."""
     import numpy as np
     from rasterio.features import geometry_mask
     from rasterio.warp import transform_geom
 
-    if aoi_geojson.get("type") == "FeatureCollection":
-        geoms = [f.get("geometry") for f in aoi_geojson.get("features") or []]
-    else:
-        geoms = [aoi_geojson.get("geometry") if aoi_geojson.get("type") == "Feature" else aoi_geojson]
-    poligonos = [transform_geom("EPSG:4326", crs, g) for g in geoms
-                 if g and g.get("type") in ("Polygon", "MultiPolygon")]
+    poligonos = [transform_geom("EPSG:4326", crs, g) for g in geometrias(aoi_geojson)
+                 if g.get("type") in ("Polygon", "MultiPolygon")]
     if not poligonos:
         return np.ones(forma, dtype=bool)
     return geometry_mask(poligonos, out_shape=forma, transform=transform, invert=True)
