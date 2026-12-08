@@ -65,7 +65,8 @@ def registrar(mcp, wrap) -> None:
                     water_threshold_db: float = -18.0) -> dict[str, Any]:
         """RADAR Sentinel-1 de una zona (hasta 0,5°): la escena más reciente del periodo (por defecto los
         últimos 30 días), su retrodispersión VV/VH en dB y el % de superficie «lisa» (VV bajo
-        `water_threshold_db`: agua abierta probable). El radar ve A TRAVÉS DE LAS NUBES: sirve para agua e
-        inundaciones cuando la imagen óptica está nublada. Compara fechas llamándola con otro periodo
-        (`otras_fechas` lista las disponibles)."""
+        `water_threshold_db`: agua abierta probable). El radar ve A TRAVÉS DE LAS NUBES: sirve para ver agua
+        cuando la imagen óptica está nublada. Es UNA fecha: para medir QUÉ SE INUNDÓ en un evento (antes y
+        después, con pendiente y altura sobre el cauce descartadas) está `imagery_flood_sar`. Compara fechas
+        llamándola con otro periodo (`otras_fechas` lista las disponibles)."""
         return wrap(sar, aoi_geojson, date_from, date_to, float(water_threshold_db))
