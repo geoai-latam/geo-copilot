@@ -200,8 +200,10 @@ def read_band_window(
     retries: int = 3,
     resign=None,
     scaling: BandScaling | None = None,
+    max_lado_px: int | None = None,
 ) -> BandWindow:
-    """Lee la ventana del AOI de una banda COG con retry.
+    """Lee la ventana del AOI de una banda COG con retry. `max_lado_px`: si la ventana es más grande,
+    se lee REDUCIDA (promedio; el COG sirve sus overviews) para no pasar de la memoria.
 
     `resign` (opcional): callable sin args que devuelve un href RE-FIRMADO. Ante
     un 401/403 (SAS expirado) se invoca antes del reintento para no reintentar
@@ -213,7 +215,6 @@ def read_band_window(
     import rasterio
     from rasterio.warp import transform_bounds
     from rasterio.windows import from_bounds
-    from rasterio.windows import transform as window_transform
 
     href = href_signed
     last_exc: Exception | None = None
@@ -226,12 +227,12 @@ def read_band_window(
                     raise ImageryError(
                         "La ventana del AOI queda fuera de la escena (tile MGRS)"
                     )
-                data = src.read(1, window=win).astype("float32")
+                data, tr = _leer_ventana(src, win, max_lado_px)
                 # DN → reflectancia ANTES de que nadie calcule un índice (§1.3).
                 data = apply_scaling(data, scaling)
                 return BandWindow(
                     data=data,
-                    transform=window_transform(win, src.transform),
+                    transform=tr,
                     crs=src.crs,
                     bounds4326=bbox4326,
                 )
@@ -251,6 +252,26 @@ def read_band_window(
     raise ImageryError(
         f"No se pudo leer la banda tras {retries} intentos: {str(last_exc)[:160]}"
     )
+
+
+def _leer_ventana(src: Any, win: Any, max_lado_px: int | None) -> tuple[np.ndarray, Any]:
+    """La ventana a resolución nativa o, si pasa de `max_lado_px`, reducida por un factor entero."""
+    import math
+
+    from rasterio.enums import Resampling
+    from rasterio.windows import transform as window_transform
+
+    tr = window_transform(win, src.transform)
+    lado = max(int(win.height), int(win.width))
+    if not max_lado_px or lado <= max_lado_px:
+        return src.read(1, window=win).astype("float32"), tr
+    f = math.ceil(lado / max_lado_px)
+    forma = (max(1, math.ceil(win.height / f)), max(1, math.ceil(win.width / f)))
+    # Promedio, pero el 0 de nodata no debe mezclarse con datos: se lee con máscara.
+    data = src.read(1, window=win, out_shape=forma, resampling=Resampling.average, masked=True)
+    from affine import Affine
+
+    return data.filled(0).astype("float32"), tr * Affine.scale(win.width / forma[1], win.height / forma[0])
 
 
 def reproject_like(win: BandWindow, like: BandWindow) -> BandWindow:

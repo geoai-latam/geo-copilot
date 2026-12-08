@@ -28,7 +28,14 @@ from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 
 from imagery_mcp import georesult as gr
-from imagery_mcp import tools_bandmath, tools_globales, tools_pares, tools_terreno, vista
+from imagery_mcp import (
+    tools_bandmath,
+    tools_globales,
+    tools_pares,
+    tools_series,
+    tools_terreno,
+    vista,
+)
 from imagery_mcp.aoi import aoi_bbox, bbox_area_km2, rango_fechas
 from imagery_mcp.auth import KeyRing, RateLimiter
 from imagery_mcp.catalogo import ORDENES, Catalogo, CatalogoError, ConCatalogo
@@ -420,6 +427,7 @@ tools_terreno.registrar(mcp, _wrap)
 tools_globales.registrar(mcp, _wrap)
 tools_bandmath.registrar(mcp, _wrap, provider, settings.limits)
 tools_pares.registrar(mcp, _wrap, provider, settings.limits)
+tools_series.registrar(mcp, _wrap, provider, settings.limits)
 
 
 # ---------------------------------------------------------------------------
