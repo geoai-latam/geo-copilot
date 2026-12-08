@@ -126,3 +126,13 @@ def test_zona_demasiado_grande(falso):
 
     with pytest.raises(ImageryError, match="de lado"):
         bosque_chequeo.run_forest_check(caja(-75.0, 2.0, -73.0, 3.0), Limits())
+
+
+def test_la_leyenda_de_clases_trae_colores_para_la_app():
+    """El mapa mostraba la capa de bosque sin explicar sus colores: la app lee `legend.clases`."""
+    from imagery_mcp import lienzo
+
+    ley = lienzo.leyenda_categorias("bosque", [{"label": "bosque", "index": 2}, {"label": "pérdida", "index": 3}])
+    assert ley["clases"] == [{"valor": 2, "etiqueta": "bosque", "color": "#2ca02c"},
+                             {"valor": 3, "etiqueta": "pérdida", "color": "#d62728"}]
+    assert ley["items"][0]["color"] == "#2ca02c" and ley["type"] == "categories"

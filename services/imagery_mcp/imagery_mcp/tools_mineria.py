@@ -7,6 +7,7 @@ from typing import Any
 from geo_mcp_kit import geo_meta, geo_result, raster_tiles, table
 from mcp.types import ToolAnnotations
 
+from imagery_mcp import lienzo
 from imagery_mcp.mineria import run_mining_signals
 
 
@@ -21,7 +22,7 @@ def resultado(r: dict) -> dict:
     if r.get("parecido_al_ejemplo"):
         items.append({"label": "parecido a la mina de ejemplo", "index": 4})
     return geo_result([raster_tiles(f"Indicios de minería {a}–{b}", ras["url_template"], bounds=ras.get("bounds"),
-                                    legend={"type": "categories", "field": "indicio", "items": items}),
+                                    legend=lienzo.leyenda_categorias("indicio", items)),
                        table(["ha", "lon", "lat", "cambio_medio"], r["parches"], name="Parches con indicio")],
                       facts={k: v for k, v in r.items() if k != "raster"})
 

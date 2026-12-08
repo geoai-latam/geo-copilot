@@ -154,3 +154,15 @@ class LienzoTiles:
             gris = (np.clip((np.nan_to_num(valores) - lo) / max(1e-9, hi - lo), 0, 1) * 255).astype("uint8")
         return ImageData(np.ma.MaskedArray(gris[None], mask=~valido[None])).render(
             img_format="PNG", colormap=cmap.get("viridis" if colormap == "rgb" else colormap))
+
+
+#: los colores de tab10 en el centro de cada franja (lo que pinta `/tiles-res` para la clase i)
+TAB10 = ("#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd", "#8c564b", "#e377c2", "#7f7f7f", "#bcbd22", "#17becf")
+
+
+def leyenda_categorias(campo: str, items: list[dict]) -> dict:
+    """Leyenda de un raster de clases tab10: `items` con su color y `clases` ({valor, etiqueta, color}), que es
+    lo que dibuja la leyenda de la app. Sin color, la capa de bosque salía en el mapa sin explicar sus colores."""
+    con_color = [{**it, "color": TAB10[int(it["index"]) % len(TAB10)]} for it in items]
+    return {"type": "categories", "field": campo, "items": con_color,
+            "clases": [{"valor": int(it["index"]), "etiqueta": str(it["label"]), "color": it["color"]} for it in con_color]}

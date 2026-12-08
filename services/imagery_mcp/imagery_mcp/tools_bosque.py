@@ -7,6 +7,7 @@ from typing import Any
 from geo_mcp_kit import geo_meta, geo_result, raster_tiles, table
 from mcp.types import ToolAnnotations
 
+from imagery_mcp import lienzo
 from imagery_mcp.bosque_chequeo import run_forest_check
 
 
@@ -32,10 +33,10 @@ def resultado(r: dict) -> dict:
     if r.get("error"):
         return r
     ras = r["raster"]
-    leyenda = {"type": "categories", "field": "bosque", "items": [
+    leyenda = lienzo.leyenda_categorias("bosque", [
         {"label": "bosque 2020 (JRC) sin pérdida posterior", "index": 2},
         {"label": f"pérdida de dosel después de {r['anio_de_corte']} en bosque", "index": 3},
-        {"label": "pérdida después del corte fuera del bosque JRC", "index": 1}]}
+        {"label": "pérdida después del corte fuera del bosque JRC", "index": 1}])
     return geo_result([raster_tiles(f"Bosque y pérdida desde {r['anio_de_corte']}", ras["url_template"],
                                     bounds=ras.get("bounds"), legend=leyenda),
                        table(["fuente", "indicador", "ha"], _filas(r), name="Bosque y pérdida por fuente")],
