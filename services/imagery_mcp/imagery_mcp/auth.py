@@ -33,6 +33,7 @@ TOOL_SCOPES: dict[str, str] = {
     "imagery_embeddings_classify": SCOPE_COMPUTE,
     "imagery_flood_sar": SCOPE_COMPUTE,
     "imagery_forest_check": SCOPE_COMPUTE,
+    "imagery_canopy_height": SCOPE_COMPUTE,
     "imagery_change": SCOPE_COMPUTE,
     "imagery_zonal_stats": SCOPE_COMPUTE,
     "imagery_composite": SCOPE_COMPUTE,

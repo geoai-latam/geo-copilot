@@ -32,6 +32,7 @@ from imagery_mcp import (
     tools_bandmath,
     tools_bosque,
     tools_compuesto,
+    tools_dosel,
     tools_embeddings,
     tools_globales,
     tools_inundacion,
@@ -440,6 +441,7 @@ tools_vista_previa.registrar(mcp, _wrap, provider, settings.limits)
 tools_embeddings.registrar(mcp, _wrap, settings.limits)
 tools_inundacion.registrar(mcp, _wrap, settings.limits)
 tools_bosque.registrar(mcp, _wrap, settings.limits)
+tools_dosel.registrar(mcp, _wrap, settings.limits)
 
 
 # ---------------------------------------------------------------------------
