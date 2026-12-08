@@ -43,6 +43,17 @@ roadmap GEO_COPILOT). Spec completo: `docs/SPEC_C3_IMAGERY_MCP_2026-07-19.md`.
 | `imagery_canopy_height` | compute | altura del dosel con el CHMv2 de Meta/WRI (~1 m, CC BY 4.0): media y percentiles, ha por clase de altura y sobre un umbral (5 m FAO), % sin dato + mapa |
 | `imagery_urban_growth` | compute | superficie construida 1975–2030 con GHS-BUILT-S R2023A del JRC (~90 m; 2025 y 2030 proyectados): serie por época, cambio entre dos años (ha, %, tasa anual) + mapa de crecimiento |
 | `imagery_mining_signals` | compute | INDICIOS de minería: cambio fuerte de embeddings AlphaEarth que en WorldCover 2021 es suelo desnudo o agua, separado en FUERA de cauce (tajo) y DENTRO de un cauce histórico JRC GSW (río o minería aluvial); parches con coordenadas para cruzar con ANM/ANLA; opcional parecido a una mina de ejemplo |
+| `imagery_sar` | compute | RADAR Sentinel-1 de una zona (hasta 0,5°): la escena más reciente del periodo (por defecto los últimos 30 días), su retrodispersión VV/VH en dB y el % de superficie «lisa» (VV… |
+| `imagery_terrain` | compute | El RELIEVE de una zona (hasta 3°×3°) con el modelo digital de elevación Copernicus GLO-30 (30 m, todo el planeta): pinta `product` — 'elevacion' (m), 'pendiente' (°),… |
+| `imagery_watershed` | compute | La CUENCA HIDROGRÁFICA y su RED DE DRENAJE sobre el DEM Copernicus GLO-30 (relleno de depresiones + dirección de flujo D8), según lo que señale `outlet_geojson`: un PUNTO (la… |
+| `imagery_land_cover` | compute | COBERTURA DEL SUELO de una zona (hasta 2°×2°) con ESA WorldCover 2021 (10 m, todo el planeta): el área (km²) y el % por clase — árboles, arbustal, pastizal, cultivos,… |
+| `imagery_population` | compute | POBLACIÓN ESTIMADA de una zona con WorldPop (100 m, 2015–2030; después de 2020 son proyecciones): personas cuyo píxel cae en el área |
+| `imagery_catalog_scenes` | read | escenas Sentinel-2 de una tesela MGRS (`tile`) en una ventana de fechas, desde el catálogo GeoParquet |
+| `imagery_catalog_grid` | read | Disponibilidad de imágenes Sentinel-2 en un área (hasta el tamaño de un país) y una ventana de fechas (hasta un año), por tesela MGRS de 110 km: cuántas escenas hay, la más… |
+| `imagery_catalog_world` | read | Disponibilidad de Sentinel-2 en TODO EL MUNDO por tesela MGRS (~29.000 teselas), por meses completos (los que toca la ventana; hasta un año): escenas, nubes mínima, mediana de… |
+| `imagery_scene_view` | compute | VER una escena Sentinel-2 ENTERA (~110 km) por su `scene_id` (de imagery_catalog_scenes o imagery_search_scenes), sin medir nada |
+| `imagery_pixel` | compute | El valor de CADA banda de una escena en un punto (GeoJSON Point): reflectancia de B01…B12, AOT, vapor de agua, la clase SCL y la probabilidad de nubes/nieve, más los índices… |
+| `imagery_band_histogram` | compute | Histograma y percentiles 2/98 de hasta 6 bandas de una escena entera (reflectancia; la 'scl' da el % de cada clase: nubes, sombra, agua, vegetación…) |
 
 ## Teselas (contrato de la capa visual)
 
