@@ -39,6 +39,8 @@ def test_pasada_junta_todos_sus_cortes(monkeypatch):
     sur[3:] = -9.0
     monkeypatch.setattr(inundacion, "leer_vv", lambda href, bbox, rejilla=None: engine.BandWindow(
         (norte if "norte" in href else sur).copy(), _TR, "EPSG:32618", bbox))
+    monkeypatch.setattr(inundacion, "rejilla_de", lambda href, bbox: engine.BandWindow(
+        np.full((10, 10), np.nan, "float32"), _TR, "EPSG:32618", bbox))
     cortes = [{"id": "n", "vv": "mem://norte"}, {"id": "s", "vv": "mem://sur"}]
     assert np.isfinite(inundacion.leer_pasada(cortes, (0, 0, 1, 1)).data).all()
     escenas = [_escena("2021-08-20"), {**_escena("2021-08-20"), "id": "S1A_otro_corte"}, _escena("2021-09-01")]
@@ -78,6 +80,7 @@ def radar(monkeypatch, tmp_path):
     despues[30:, 30:] = -9.0
     despues[:20, 5:20] = -21.0        # inundación nueva: 20 × 15 px
     despues[25:28, 10:15] = -21.0     # agua nueva en ladera: no cuenta
+    despues[32:35, 5:10] = -21.0      # «agua» nueva en una terraza 40 m sobre el cauce (HAND): no cuenta
     rng = np.random.default_rng(7)   # speckle: sin ruido, Otsu empata y el umbral queda en el borde
     antes += rng.normal(0, 0.7, antes.shape).astype("float32")
     despues += rng.normal(0, 0.7, despues.shape).astype("float32")
@@ -86,7 +89,12 @@ def radar(monkeypatch, tmp_path):
     monkeypatch.setattr(inundacion, "buscar", lambda bbox, d0, d1: [_escena("2021-08-20"), _escena("2021-09-01")])
     monkeypatch.setattr(inundacion, "leer_vv", lambda href, bbox, rejilla=None: engine.BandWindow(
         (antes if "08-20" in href else despues).copy(), _TR, "EPSG:32618", bbox))
+    monkeypatch.setattr(inundacion, "rejilla_de", lambda href, bbox: engine.BandWindow(
+        np.full((40, 40), np.nan, "float32"), _TR, "EPSG:32618", bbox))
     monkeypatch.setattr(inundacion, "pendiente_en", lambda rejilla, bbox: pend)
+    alto = np.zeros((40, 40), "float32")
+    alto[32:35, 5:10] = 40.0
+    monkeypatch.setattr(inundacion.hand, "hand_en", lambda rejilla, bbox: alto)
 
 
 def test_hectareas_por_categoria(radar):
@@ -95,6 +103,8 @@ def test_hectareas_por_categoria(radar):
                                     abs=0.05)
     assert r["criterio_umbral"].startswith("Otsu") and -26 <= r["umbral_agua_db"] <= -12
     assert r["px_ladera_descartados_pct"] > 0 and r["orbita"]["relativa"] == 150
+    assert r["px_altos_sobre_cauce_descartados_pct"] == pytest.approx(100 * 15 / 1600, abs=0.1)
+    assert "HAND" in r["metodo"]
     geo = tools_inundacion.resultado(r)
     assert [a["kind"] for a in geo["artifacts"]] == ["raster_tiles", "table"]
 
@@ -104,3 +114,40 @@ def test_umbral_pedido_y_fecha_invalida(radar):
     assert r["ha"]["inundacion_nueva"] == 0.0 and r["criterio_umbral"] == "el pedido"
     with pytest.raises(engine.ImageryError, match="fecha"):
         inundacion.run_flood(AOI, Limits(), event_date="27/08/2021")
+
+
+def test_hand_es_la_altura_sobre_el_cauce_al_que_drena():
+    """Un valle en V que baja hacia el sur: el fondo es cauce (HAND 0) y la ladera sube sobre él."""
+    from imagery_mcp import hand
+
+    y, x = np.mgrid[0:120, 0:120]
+    dem = (np.abs(x - 60) * 2.0 + (120 - y) * 0.2).astype("float32")   # 2 m por píxel de ladera
+    alto = hand.hand(dem, 30.0, 30.0, umbral_km2=0.5)
+    assert alto[100, 60] == pytest.approx(0.0, abs=0.1)
+    assert alto[100, 40] == pytest.approx(40.0, abs=3.0)      # 20 px de ladera × 2 m
+    assert alto[100, 40] > alto[100, 50] > alto[100, 59]
+
+
+def test_hand_respeta_el_sin_dato():
+    from imagery_mcp import hand
+
+    dem = np.tile(np.linspace(50, 0, 60, dtype="float32"), (60, 1))
+    dem[:10, :10] = np.nan
+    alto = hand.hand(dem, 30.0, 30.0)
+    assert np.isnan(alto[:10, :10]).all() and np.isfinite(alto[20:, 20:]).all()
+
+
+def test_antes_despues_pendiente_y_hand_van_sobre_una_rejilla(monkeypatch):
+    """Las lecturas corren a la vez: la rejilla sale de los metadatos del primer corte, no de leerlo."""
+    rej = engine.BandWindow(np.full((4, 4), np.nan, "float32"), _TR, "EPSG:32618", (0, 0, 1, 1))
+    vistas: list = []
+    monkeypatch.setattr(inundacion, "rejilla_de", lambda href, bbox: rej)
+
+    def leer(href, bbox, rejilla=None):
+        vistas.append((href, rejilla))
+        return engine.BandWindow(np.full((4, 4), -8.0, "float32"), _TR, "EPSG:32618", bbox)
+
+    monkeypatch.setattr(inundacion, "leer_vv", leer)
+    inundacion.leer_pasada([{"vv": "a1"}, {"vv": "a2"}], (0, 0, 1, 1))
+    inundacion.leer_pasada([{"vv": "d1"}], (0, 0, 1, 1), rej)
+    assert dict(vistas) == {"a1": None, "a2": rej, "d1": rej}   # el primero por ventana (define rej), el resto sobre ella

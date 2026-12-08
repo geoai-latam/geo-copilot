@@ -20,11 +20,13 @@ from typing import Any
 
 import numpy as np
 
-from imagery_mcp import lienzo
+from imagery_mcp import hand, lienzo
 from imagery_mcp.aoi import aoi_bbox, check_aoi
 
 CAIDA_DB = -3.0
 PENDIENTE_MAX = 5.0
+#: Altura sobre el cauce (m) por encima de la cual no hay desborde posible (máscara HAND).
+HAND_MAX = 15.0
 MAX_PX = 1500   # ~17 m en un área de 25 km: deja usar las overviews del COG (a 10 m nativos no cabía en 180 s)
 UMBRAL_RANGO = (-26.0, -12.0)   # donde puede caer un umbral de agua en VV (literatura: −15 a −20 dB)
 UMBRAL_LITERATURA = -18.0
@@ -98,12 +100,47 @@ def elegir_par(escenas: list[dict], evento: date) -> tuple[list[dict], list[dict
             [e for e in escenas if e["orbita"] == orb and e["fecha"] == fd])
 
 
+#: Lecturas HTTP de los COG de Sentinel-1: rangos contiguos en una petición y HTTP/2 (en frío, la
+#: mitad del tiempo frente a las opciones base).
+_ENV_S1 = {"GDAL_HTTP_MERGE_CONSECUTIVE_RANGES": "YES", "GDAL_HTTP_MULTIPLEX": "YES", "GDAL_HTTP_VERSION": "2"}
+
+
+def _ventana(ds: Any, bbox: tuple) -> tuple[Any, tuple[int, int], Any]:
+    """Ventana del AOI en la escena, forma de salida (≤ MAX_PX de lado) y su transform."""
+    from affine import Affine
+    from rasterio.warp import transform_bounds
+    from rasterio.windows import from_bounds
+
+    v = from_bounds(*transform_bounds("EPSG:4326", ds.crs, *bbox), ds.transform).round_offsets().round_lengths()
+    f = max(1.0, v.width / MAX_PX, v.height / MAX_PX)
+    forma = (max(1, int(v.height / f)), max(1, int(v.width / f)))
+    return v, forma, ds.window_transform(v) * Affine.scale(v.width / forma[1], v.height / forma[0])
+
+
+def rejilla_de(href: str, bbox: tuple) -> Any:
+    """La rejilla de lectura de un corte (solo metadatos: abre el COG, no lee píxeles), para leer
+    antes, después, pendiente y HAND a la vez sobre ella."""
+    eng = _eng()
+    import rasterio
+
+    from imagery_mcp.radar import _firmar
+
+    with rasterio.Env(**eng._GDAL_ENV, **_ENV_S1), rasterio.open(_firmar(href)) as ds:
+        _, forma, t = _ventana(ds, bbox)
+        return eng.BandWindow(np.full(forma, np.nan, dtype="float32"), t, ds.crs, bbox)
+
+
 def leer_pasada(cortes: list[dict], bbox: tuple, rejilla: Any = None) -> Any:
-    """VV de una pasada: los cortes de esa fecha en una sola rejilla (el primero con dato gana)."""
-    base = leer_vv(cortes[0]["vv"], bbox, rejilla)
+    """VV de una pasada: los cortes de esa fecha en una sola rejilla (el primero con dato gana), leídos
+    a la vez. Sin `rejilla`, la del primer corte (y ese se lee por ventana, sin reproyectar)."""
+    propia = rejilla is None
+    if propia:
+        rejilla = rejilla_de(cortes[0]["vv"], bbox)
     with ThreadPoolExecutor(max_workers=4) as pool:
-        otros = list(pool.map(lambda c: leer_vv(c["vv"], bbox, base), cortes[1:]))
-    for otro in otros:
+        capas = list(pool.map(lambda ic: leer_vv(ic[1]["vv"], bbox, None if propia and ic[0] == 0 else rejilla),
+                              enumerate(cortes)))
+    base = capas[0]
+    for otro in capas[1:]:
         hueco = ~np.isfinite(base.data)
         base.data[hueco] = otro.data[hueco]
     return base
@@ -116,30 +153,22 @@ def leer_vv(href: str, bbox: tuple, rejilla: Any = None) -> Any:
     import rasterio
     from rasterio.enums import Resampling
     from rasterio.vrt import WarpedVRT
-    from rasterio.warp import transform_bounds
-    from rasterio.windows import from_bounds
 
     from imagery_mcp.radar import _firmar
 
     ultimo: Exception | None = None
     for _ in range(3):
         try:
-            with rasterio.Env(**eng._GDAL_ENV), rasterio.open(_firmar(href)) as ds:
+            with rasterio.Env(**eng._GDAL_ENV, **_ENV_S1), rasterio.open(_firmar(href)) as ds:
                 if rejilla is not None:
                     alto, ancho = rejilla.data.shape
                     with WarpedVRT(ds, crs=rejilla.crs, transform=rejilla.transform, width=ancho, height=alto,
                                    resampling=Resampling.bilinear, nodata=0) as vrt:
                         lineal, t, crs = vrt.read(1).astype("float64"), rejilla.transform, rejilla.crs
                 else:
-                    v = from_bounds(*transform_bounds("EPSG:4326", ds.crs, *bbox), ds.transform)
-                    v = v.round_offsets().round_lengths()
-                    f = max(1.0, v.width / MAX_PX, v.height / MAX_PX)
-                    forma = (max(1, int(v.height / f)), max(1, int(v.width / f)))
+                    v, forma, t = _ventana(ds, bbox)
                     lineal = ds.read(1, window=v, out_shape=forma, boundless=True, fill_value=0,
                                      resampling=Resampling.average).astype("float64")
-                    from affine import Affine
-
-                    t = ds.window_transform(v) * Affine.scale(v.width / forma[1], v.height / forma[0])
                     crs = ds.crs
             with np.errstate(divide="ignore", invalid="ignore"):
                 db = 10 * np.log10(lineal)
@@ -192,9 +221,18 @@ def _umbral(despues: np.ndarray, pedido: float | None) -> tuple[float, str]:
                                f"poca agua o ninguna); se usó {UMBRAL_LITERATURA:g} dB, centro de la literatura")
 
 
-def _clasificar(antes: np.ndarray, despues: np.ndarray, umbral: float, pend: np.ndarray) -> np.ndarray:
+def _fuera(pend: np.ndarray, alto: np.ndarray | None) -> np.ndarray:
+    """Lo que no puede ser inundación por desborde: ladera empinada o muy por encima de su cauce."""
+    fuera = np.nan_to_num(pend, nan=0.0) > PENDIENTE_MAX
+    if alto is not None:
+        fuera |= np.nan_to_num(alto, nan=0.0) > HAND_MAX
+    return fuera
+
+
+def _clasificar(antes: np.ndarray, despues: np.ndarray, umbral: float, pend: np.ndarray,
+                alto: np.ndarray | None = None) -> np.ndarray:
     mapa = np.full(antes.shape, np.nan, dtype="float32")
-    ok = np.isfinite(antes) & np.isfinite(despues) & ~(np.nan_to_num(pend, nan=0.0) > PENDIENTE_MAX)
+    ok = np.isfinite(antes) & np.isfinite(despues) & ~_fuera(pend, alto)
     agua_a, agua_d = ok & (antes < umbral), ok & (despues < umbral)
     mapa[agua_a & agua_d] = PERMANENTE
     mapa[agua_d & ~agua_a & ((despues - antes) < CAIDA_DB)] = NUEVA
@@ -218,19 +256,22 @@ def run_flood(aoi_geojson: dict, limits: Any, *, event_date: str, days_before: i
     check_aoi(bbox, limits)
     evento, d0, d1 = _periodo(event_date, int(days_before), int(days_after))
     antes, despues = elegir_par(buscar(bbox, d0, d1), evento)
-    a = leer_pasada(antes, bbox)
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        f_d = pool.submit(leer_pasada, despues, bbox, a)
-        f_p = pool.submit(pendiente_en, a, bbox)
-        d, pend = f_d.result(), f_p.result()
+    rej = rejilla_de(antes[0]["vv"], bbox)
+    with ThreadPoolExecutor(max_workers=4) as pool:   # todo sobre la misma rejilla, a la vez
+        f_a = pool.submit(leer_pasada, antes, bbox)     # su primer corte define `rej`: misma rejilla
+        f_d = pool.submit(leer_pasada, despues, bbox, rej)
+        f_p = pool.submit(pendiente_en, rej, bbox)
+        f_h = pool.submit(hand.hand_en, rej, bbox)
+        a, d, pend, alto = f_a.result(), f_d.result(), f_p.result(), f_h.result()
     umbral, criterio = _umbral(d.data, water_threshold_db)
-    mapa = _clasificar(a.data, d.data, umbral, pend)
+    mapa = _clasificar(a.data, d.data, umbral, pend, alto)
     ha = abs(a.transform.a * a.transform.e) / 1e4
     contar = {k: round(float((mapa == v).sum()) * ha, 2) for k, v in
               (("inundacion_nueva", NUEVA), ("agua_permanente", PERMANENTE), ("agua_que_se_retiro", RETIRADA))}
     ident = lienzo.guardar(mapa, a.transform, a.crs, categorica=True)
     return {
-        "metodo": f"log-ratio VV: agua < umbral y caída > {abs(CAIDA_DB):g} dB; laderas > {PENDIENTE_MAX:g}° fuera",
+        "metodo": (f"log-ratio VV: agua < umbral y caída > {abs(CAIDA_DB):g} dB; fuera laderas > {PENDIENTE_MAX:g}° "
+                   f"y terreno a más de {HAND_MAX:g} m sobre su cauce (HAND)"),
         "referencia": REFERENCIA, "evento": evento.isoformat(),
         "escena_antes": {"fecha": antes[0]["fecha"], "cortes": [e["id"] for e in antes]},
         "escena_despues": {"fecha": despues[0]["fecha"], "cortes": [e["id"] for e in despues]},
@@ -239,9 +280,10 @@ def run_flood(aoi_geojson: dict, limits: Any, *, event_date: str, days_before: i
         "umbral_agua_db": round(umbral, 2), "criterio_umbral": criterio, "ha": contar,
         "px_validos_pct": round(100.0 * float((np.isfinite(a.data) & np.isfinite(d.data)).mean()), 1),
         "px_ladera_descartados_pct": round(100.0 * float((np.nan_to_num(pend) > PENDIENTE_MAX).mean()), 1),
+        "px_altos_sobre_cauce_descartados_pct": round(100.0 * float(_fuera(np.zeros_like(alto), alto).mean()), 1),
         "ha_px": round(ha, 4),
         "advertencia": "el radar no ve agua bajo bosque cerrado ni entre edificios; pavimento muy liso da falsos positivos",
-        "fuente": "Sentinel-1 RTC (Planetary Computer) + DEM Copernicus GLO-30",
+        "fuente": "Sentinel-1 RTC (Planetary Computer) + DEM Copernicus GLO-30 (pendiente y HAND)",
         "raster": {"url_template": lienzo.url_teselas(ident, (0, 255), "tab10"), "rescale": [0, 255],
                    "colormap": "tab10", "bounds": eng._window_bounds4326(a, bbox)},
     }
