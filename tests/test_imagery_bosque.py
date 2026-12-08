@@ -87,3 +87,42 @@ def test_fecha_de_corte_invalida(falso, fecha):
 
     with pytest.raises(ImageryError):
         bosque_chequeo.run_forest_check(caja(-74.0, 3.9967, -73.9967, 4.0), Limits(), cutoff_date=fecha)
+
+
+def test_fuente_caida_se_declara_y_las_otras_siguen(falso):
+    falso.update(jrc=None, errores={"jrc": "CURL error: Operation timed out"})
+    r = bosque_chequeo.run_forest_check(caja(-74.0, 3.9967, -73.9967, 4.0), Limits())
+    assert r["jrc_gfc2020"] is None and "jrc" in r["fuentes_no_disponibles"]
+    assert "jrc_gfc2020" not in r["fuera_de_cobertura"]       # caída ≠ fuera de cobertura
+    assert r["hansen"]["bosque_al_corte_ha"] > 0 and r["tmf"] is not None
+
+
+def test_todas_caidas_es_error(falso):
+    from imagery_mcp.engine import ImageryError
+
+    falso.update(jrc=None, dosel2000=None, perdida=None, tmf2020=None, errores={"jrc": "x", "dosel2000": "y"})
+    with pytest.raises(ImageryError, match="ninguna fuente"):
+        bosque_chequeo.run_forest_check(caja(-74.0, 3.9967, -73.9967, 4.0), Limits())
+
+
+def test_espejo_caido_usa_el_original(monkeypatch):
+    from imagery_mcp.engine import ImageryError
+
+    vistos = []
+
+    def leer(url, tr, alto, ancho):
+        vistos.append(url)
+        if "source.coop" in url:
+            raise ImageryError("espejo caído")
+        return np.ones((alto, ancho), "uint8")
+
+    monkeypatch.setattr(bosque, "leer_en_rejilla", leer)
+    out = bosque.leer_primera(bosque.JRC_GFC, None, 2, 2)
+    assert out.sum() == 4 and len(vistos) == 2 and "jeodpp" in vistos[1]
+
+
+def test_zona_demasiado_grande(falso):
+    from imagery_mcp.engine import ImageryError
+
+    with pytest.raises(ImageryError, match="de lado"):
+        bosque_chequeo.run_forest_check(caja(-75.0, 2.0, -73.0, 3.0), Limits())

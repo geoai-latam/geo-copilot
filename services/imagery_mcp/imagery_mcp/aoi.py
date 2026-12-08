@@ -76,6 +76,14 @@ def check_aoi(bbox: tuple[float, float, float, float], limits: Limits) -> None:
         )
 
 
+def check_lado(bbox: tuple[float, float, float, float], grados: float, que: str) -> None:
+    """Tope por LADO para las tools que leen capas globales y bajan de resolución solas: un municipio
+    entero (Mocoa: ~3.800 km² de recuadro) no cabe en `aoi_max_km2`, pensado para leer Sentinel a 10 m."""
+    if bbox[2] - bbox[0] > grados or bbox[3] - bbox[1] > grados:
+        raise _eng().ImageryError(f"la zona pasa de {grados:g}° de lado (~{grados * 111:.0f} km): pide {que} "
+                                  "de un área más pequeña o divídela")
+
+
 def bbox_polygon(bbox: tuple[float, float, float, float]) -> dict:
     minx, miny, maxx, maxy = bbox
     return {"type": "Polygon", "coordinates": [[

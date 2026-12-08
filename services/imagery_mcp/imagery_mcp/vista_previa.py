@@ -11,6 +11,7 @@ con suelo desnudo.
 from __future__ import annotations
 
 import base64
+from dataclasses import replace
 from typing import Any
 
 import numpy as np
@@ -77,13 +78,46 @@ def _bandas_de(producto: str) -> list[str]:
     return bandmath.analizar(expresion_de(producto)[0], set(UNIVERSO))[1]
 
 
+CANDIDATAS = 6   # escenas que se prueban en miniatura
+NUBES_CANDIDATAS = 80.0   # sin tope pedido: la nube de la escena ENTERA es mal filtro previo (Chocó: 1 candidata a ≤20 %)
+LADO_SONDEO = 96
+
+
+def _fraccion_valida(provider: Any, escena: Any, nombres: list[str], bbox: Any, limits: Any) -> float:
+    try:
+        b = leer_bandas(provider, escena, nombres, bbox, limits, max_lado_px=LADO_SONDEO)
+    except _eng().ImageryError:
+        return -1.0
+    return float(np.all([np.isfinite(b.valores[n]) for n in nombres], axis=0).mean())
+
+
+def mejor_escena_local(provider: Any, el: Any, nombres: list[str], limits: Any) -> tuple[Any, list[dict]]:
+    """Entre las escenas menos nubladas, la que deja MÁS área válida DENTRO del AOI. La nubosidad de la escena
+    entera engaña: en el Chocó una escena «13 % nubes» tapaba el área completa."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    ordenadas = sorted(el.scenes, key=lambda s: getattr(s, "cloud_pct", None) or 0.0)[:CANDIDATAS]
+    if el.scene not in ordenadas:
+        ordenadas = [el.scene, *ordenadas[: CANDIDATAS - 1]]
+    with ThreadPoolExecutor(max_workers=len(ordenadas)) as pool:
+        fr = list(pool.map(lambda s: _fraccion_valida(provider, s, nombres, el.bbox, limits), ordenadas))
+    sondeo = [{"id": s.id, "valido_en_aoi_pct": round(100 * f, 1) if f >= 0 else None} for s, f in zip(ordenadas, fr, strict=True)]
+    mejor = max(range(len(ordenadas)), key=lambda i: fr[i])
+    return ordenadas[mejor], sondeo
+
+
 def run_preview(provider: Any, aoi_geojson: dict, limits: Any, *, product: str = "true_color",
                 date_from: str | None = None, date_to: str | None = None, scene_id: str | None = None,
                 max_cloud_pct: float | None = None, collection: str | None = None, max_px: int = 512) -> dict:
     eng = _eng()
     lado = max(64, min(int(max_px), MAX_LADO))
     nombres = _bandas_de(product)
-    el = elegir_escena(provider, aoi_geojson, date_from, date_to, scene_id, limits, max_cloud_pct, collection)
+    nubes = max_cloud_pct if (max_cloud_pct is not None or scene_id) else NUBES_CANDIDATAS
+    el = elegir_escena(provider, aoi_geojson, date_from, date_to, scene_id, limits, nubes, collection)
+    sondeo: list[dict] = []
+    if not scene_id and len(el.scenes) > 1:
+        escena, sondeo = mejor_escena_local(provider, el, nombres, limits)
+        el = replace(el, scene=escena)
     leidas = leer_bandas(provider, el.scene, nombres, el.bbox, limits, max_lado_px=lado)
     valido = np.all([np.isfinite(leidas.valores[n]) for n in nombres], axis=0)
     if product in _COMPOSITES:
@@ -105,5 +139,6 @@ def run_preview(provider: Any, aoi_geojson: dict, limits: Any, *, product: str =
         "cloud_mask": cloud_mask_payload(leidas.cloud_pct_masked),
         "pct_px_sin_dato": round(100.0 * float((~valido).mean()), 1),
         "gris_es": "nube enmascarada o sin dato (no es suelo)",
+        "escenas_probadas": sondeo or None,
         "bounds": eng._window_bounds4326(plano, el.bbox),
     }

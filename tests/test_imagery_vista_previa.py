@@ -77,3 +77,27 @@ def test_error_queda_como_dato():
 def test_tope_de_lado(bandas):
     r = vista_previa.run_preview(_Proveedor(), AOI, Limits(), max_px=5000)
     assert max(_imagen(r).size) <= vista_previa.MAX_LADO
+
+
+def test_escoge_la_escena_con_mas_area_valida_no_la_menos_nublada(monkeypatch):
+    """Chocó: la escena «menos nublada» tapaba el AOI entero. Gana la que deja más área válida DENTRO."""
+    tapada = Scene(id="S2A_TAPADA", datetime="2024-05-30T15:36:00Z", cloud_pct=2, bbox=[-75.0, 4.0, -73.0, 6.0],
+                   red_href="r", nir_href="n", provider="test", bands={b: f"mem://tapada/{b}" for b in ("red", "green", "blue")})
+    limpia = Scene(id="S2B_LIMPIA", datetime="2024-08-10T15:36:00Z", cloud_pct=15, bbox=[-75.0, 4.0, -73.0, 6.0],
+                   red_href="r", nir_href="n", provider="test", bands={b: f"mem://limpia/{b}" for b in ("red", "green", "blue")})
+
+    class Prov(_Proveedor):
+        def search(self, *a, **kw):
+            return [tapada, limpia]
+
+    def _leer(href, bbox, max_lado_px=None, **kw):
+        lado = min(100, max_lado_px or 100)
+        datos = np.full((lado, lado), 0.1, "float32")
+        if "tapada" in href:
+            datos[: int(lado * 0.9)] = 0.0   # 90 % sin dato en el AOI
+        return engine.BandWindow(datos, from_origin(600000, 510000, 10, 10), "EPSG:32618", bbox)
+
+    monkeypatch.setattr(engine, "read_band_window", _leer)
+    r = vista_previa.run_preview(Prov(), AOI, Limits(), max_px=64)
+    assert r["escena"]["id"] == "S2B_LIMPIA"
+    assert {e["id"]: e["valido_en_aoi_pct"] for e in r["escenas_probadas"]}["S2A_TAPADA"] < 20

@@ -4,7 +4,10 @@ suelo desnudo o agua. Combina piezas que ya existen:
 1. CAMBIO: 1 − coseno de los embeddings AlphaEarth (10 m) del mismo píxel entre `year_a` y `year_b`.
 2. QUÉ QUEDÓ: la clase ESA WorldCover 2021 de esos píxeles (60 suelo desnudo, 80 agua): la huella típica de
    un tajo, una pila o las piscinas de la minería aluvial. WorldCover es una foto de 2021: se dice.
-3. (opcional) PARECIDO A UNA MINA CONOCIDA: similitud con el vector medio de un polígono de ejemplo en `year_b`.
+3. ¿EN UN CAUCE? JRC Global Surface Water (1984–2021): si el píxel fue agua alguna vez, el cambio puede ser el
+   río moviendo sus barras (Mocoa: el parche mayor era un río trenzado) O minería aluvial (Río Quito): sale
+   aparte, nunca se esconde. Fuera de cauce, el indicio de tajo es más fuerte.
+4. (opcional) PARECIDO A UNA MINA CONOCIDA: similitud con el vector medio de un polígono de ejemplo en `year_b`.
 
 Devuelve INDICIOS con coordenadas por parche, nunca una acusación: un tajo puede ser una cantera legal, una
 obra vial o un banco de arena del río. La verdad legal (títulos, solicitudes, licencias) está en el catastro
@@ -19,13 +22,15 @@ import numpy as np
 
 from imagery_mcp import capas_globales
 from imagery_mcp import embeddings as emb_mod
-from imagery_mcp.aoi import aoi_bbox, check_aoi
+from imagery_mcp.aoi import aoi_bbox, check_lado
 from imagery_mcp.embeddings_ops import _capa, _mascara
 
 SUELO_DESNUDO, AGUA = 60, 80
 MAX_PARCHES = 15
-#: categorías del mapa → índice tab10 (3 rojo, 1 naranja, 4 morado)
-CAMBIO_A_DESNUDO_O_AGUA, CAMBIO_OTRO, PARECIDO_AL_EJEMPLO = 3, 1, 4
+GSW = ("https://storage.googleapis.com/global-surface-water/downloads2021/occurrence/"
+       "occurrence_{tesela}v1_4_2021.tif")
+#: categorías del mapa → índice tab10 (3 rojo, 0 azul, 1 naranja, 4 morado)
+CAMBIO_A_DESNUDO_O_AGUA, EN_CAUCE, CAMBIO_OTRO, PARECIDO_AL_EJEMPLO = 3, 0, 1, 4
 
 
 def _eng():
@@ -52,6 +57,37 @@ def worldcover_en(emb: Any, bbox: tuple) -> np.ndarray:
             except RasterioIOError:
                 continue   # celda de mar: no está en el bucket
             out = np.where(out == 0, parte, out)
+    return out
+
+
+def nombre_gsw(n: int, o: int) -> str:
+    return f"{abs(o)}{'W' if o < 0 else 'E'}_{abs(n)}{'N' if n >= 0 else 'S'}"
+
+
+def agua_historica_en(emb: Any, bbox: tuple) -> np.ndarray:
+    """% de ocurrencia de agua 1984–2021 (JRC GSW) en la rejilla de los embeddings; 0 = nunca o sin dato."""
+    import rasterio
+    from rasterio.enums import Resampling
+    from rasterio.errors import RasterioIOError
+    from rasterio.vrt import WarpedVRT
+
+    from imagery_mcp.bosque import _teselas_10
+
+    alto, ancho = emb.crudo.shape[1:]
+    out = np.zeros((alto, ancho), dtype="uint8")
+    with rasterio.Env(**_eng()._GDAL_ENV):
+        for n, o in _teselas_10(bbox):
+            try:
+                with rasterio.open(GSW.format(tesela=nombre_gsw(n, o))) as src, WarpedVRT(
+                        src, crs=emb.crs, transform=emb.transform, width=ancho, height=alto,
+                        # 0 es un valor (nunca agua), no «sin dato»: con nodata=0 el VRT rellenaba todo con el
+                        # vecino y Cerrejón entero salía «en cauce». GSW marca sin dato con 255
+                        resampling=Resampling.nearest, src_nodata=255, nodata=255) as vrt:
+                    parte = vrt.read(1)
+            except RasterioIOError:
+                continue   # tesela sin tierra
+            parte[parte > 100] = 0
+            out = np.maximum(out, parte)
     return out
 
 
@@ -108,7 +144,7 @@ def run_mining_signals(aoi_geojson: dict, limits: Any, *, year_a: int = 2018, ye
     if int(year_a) >= int(year_b):
         raise eng.ImageryError("year_a debe ser anterior a year_b")
     bbox = aoi_bbox(aoi_geojson)
-    check_aoi(bbox, limits)
+    check_lado(bbox, 1.0, "los indicios de minería")
     a, b = emb_mod.leer(bbox, int(year_a)), emb_mod.leer(bbox, int(year_b))
     if b.crudo.shape != a.crudo.shape or b.transform != a.transform:
         raise eng.ImageryError("los dos años no comparten rejilla en esta zona (cambió la tesela de origen)")
@@ -116,13 +152,16 @@ def run_mining_signals(aoi_geojson: dict, limits: Any, *, year_a: int = 2018, ye
     dentro = _mascara(aoi_geojson, a) & np.isfinite(cambio)
     wc = worldcover_en(a, bbox)
     fuerte = dentro & (cambio >= float(change_threshold))
-    indicio = fuerte & np.isin(wc, (SUELO_DESNUDO, AGUA))
+    desnudo_o_agua = fuerte & np.isin(wc, (SUELO_DESNUDO, AGUA))
+    cauce = agua_historica_en(a, bbox) > 0
+    indicio, en_cauce = desnudo_o_agua & ~cauce, desnudo_o_agua & cauce
     parecido, info_parecido = _parecido(example_geojson, b, dentro, similarity_threshold)
     ha = emb_mod.ha_px(a)
     mapa = np.full(cambio.shape, np.nan, dtype="float32")
     if parecido is not None:
         mapa[parecido] = PARECIDO_AL_EJEMPLO
     mapa[fuerte] = CAMBIO_OTRO
+    mapa[en_cauce] = EN_CAUCE
     mapa[indicio] = CAMBIO_A_DESNUDO_O_AGUA
     clases = {capas_globales.CLASES.get(int(c), (str(c),))[0]: round(float((fuerte & (wc == c)).sum()) * ha, 2)
               for c in np.unique(wc[fuerte]) if c}
@@ -130,14 +169,20 @@ def run_mining_signals(aoi_geojson: dict, limits: Any, *, year_a: int = 2018, ye
         "anios": [a.anio, b.anio], "umbral_cambio": float(change_threshold), "aoi_ha": round(float(dentro.sum()) * ha, 2),
         "cambio_fuerte_ha": round(float(fuerte.sum()) * ha, 2),
         "cambio_fuerte_por_cobertura_2021_ha": dict(sorted(clases.items(), key=lambda kv: -kv[1])),
-        "indicio_suelo_desnudo_o_agua_ha": round(float(indicio.sum()) * ha, 2),
+        "indicio_fuera_de_cauce_ha": round(float(indicio.sum()) * ha, 2),
         "parches": parches(indicio, a, cambio),
+        "en_cauce_historico_ha": round(float(en_cauce.sum()) * ha, 2),
+        "parches_en_cauce": parches(en_cauce, a, cambio, max_n=10),
+        "en_cauce_significa": "el píxel fue agua alguna vez entre 1984 y 2021: puede ser el río moviendo sus barras "
+                              "O minería aluvial en el cauce; mira imagery_preview y cruza con la ANM",
         "parecido_al_ejemplo": info_parecido,
         "es": "INDICIOS de remoción de cobertura hacia suelo desnudo o agua, no una acusación: puede ser una cantera "
               "legal, una obra o un cambio del río. Cruza cada parche con títulos y solicitudes de la ANM y licencias "
               "ANLA (Terrnova) antes de concluir",
         "aviso_worldcover": "la cobertura final es WorldCover 2021" + (" (anterior a year_b: lo abierto después no "
                                                                        "sale como suelo desnudo)" if b.anio > 2021 else ""),
-        "fuentes": {"alphaearth": emb_mod.FUENTE, "worldcover": "ESA WorldCover 10 m 2021 v200, CC BY 4.0"},
+        "fuentes": {"alphaearth": emb_mod.FUENTE, "worldcover": "ESA WorldCover 10 m 2021 v200, CC BY 4.0",
+                    "agua_historica": "JRC Global Surface Water v1.4 (1984–2021), Pekel et al. 2016, Nature; "
+                                      "datos abiertos de la Comisión Europea con atribución"},
         "raster": _capa(mapa, a, (0, 255), "tab10", bbox),
     }

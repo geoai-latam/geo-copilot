@@ -9,7 +9,7 @@ from typing import Any
 import numpy as np
 
 from imagery_mcp import bosque, lienzo
-from imagery_mcp.aoi import aoi_bbox, check_aoi
+from imagery_mcp.aoi import aoi_bbox, check_lado
 
 #: categorías del mapa → índice de color tab10 (2 verde, 1 naranja, 3 rojo)
 BOSQUE_SIN_PERDIDA, PERDIDA_FUERA_DE_JRC, PERDIDA_EN_BOSQUE = 2, 1, 3
@@ -86,6 +86,12 @@ def _mapa(dentro: np.ndarray, jrc: Any, hansen: dict | None, corte: int) -> np.n
     return mapa
 
 
+def _caida(fuente: str, c: dict) -> bool:
+    """¿La fuente falta porque su servidor falló (no porque no cubra la zona)?"""
+    capas = {"jrc_gfc2020": ("jrc",), "hansen": ("dosel2000", "perdida"), "tmf": ("tmf2020",)}[fuente]
+    return any(k in (c.get("errores") or {}) for k in capas)
+
+
 def run_forest_check(aoi_geojson: dict, limits: Any, *, cutoff_date: str = "2020-12-31",
                      tree_cover_threshold: int = 10) -> dict:
     eng = _eng()
@@ -96,8 +102,10 @@ def run_forest_check(aoi_geojson: dict, limits: Any, *, cutoff_date: str = "2020
     if not 2000 <= corte <= 2024:
         raise eng.ImageryError("la fecha de corte va de 2000 a 2024 (Hansen cubre pérdidas 2001–2025)")
     bbox = aoi_bbox(aoi_geojson)
-    check_aoi(bbox, limits)
+    check_lado(bbox, 1.5, "el chequeo de bosque")
     c = bosque.leer_todo(bbox)
+    if all(c[k] is None for k in ("jrc", "dosel2000", "perdida", "tmf2020")) and c.get("errores"):
+        raise eng.ImageryError(f"ninguna fuente de bosque respondió: {c['errores']}")
     tr, alto, ancho = c["transform"], c["alto"], c["ancho"]
     dentro = _mascara_aoi(aoi_geojson, tr, alto, ancho)
     ha_px = np.broadcast_to(bosque.ha_por_pixel(tr, alto), (alto, ancho))
@@ -110,7 +118,9 @@ def run_forest_check(aoi_geojson: dict, limits: Any, *, cutoff_date: str = "2020
         "jrc_gfc2020": jrc, "hansen": {k: v for k, v in (hansen or {}).items() if not k.startswith("_")} or None,
         "tmf": tmf or None,
         "fuentes": bosque.FUENTES,
-        "fuera_de_cobertura": [k for k, v in (("jrc_gfc2020", jrc), ("hansen", hansen), ("tmf", tmf)) if v is None],
+        "fuera_de_cobertura": [k for k, v in (("jrc_gfc2020", jrc), ("hansen", hansen), ("tmf", tmf))
+                               if v is None and not _caida(k, c)],
+        "fuentes_no_disponibles": dict(c.get("errores") or {}),
         "no_es": "un veredicto de cumplimiento EUDR: faltan geolocalización de la producción, legalidad y diligencia "
                  "debida. Alertas en curso (GLAD, RADD, GFW): en Terrnova",
         "raster": {"url_template": lienzo.url_teselas(ident, (0, 255), "tab10"), "rescale": [0, 255], "colormap": "tab10",

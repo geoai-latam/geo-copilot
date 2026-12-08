@@ -18,7 +18,7 @@ from typing import Any
 import numpy as np
 
 from imagery_mcp import lienzo
-from imagery_mcp.aoi import aoi_bbox, check_aoi
+from imagery_mcp.aoi import aoi_bbox, check_lado
 
 BASE = "https://dataforgood-fb-data.s3.amazonaws.com/forests/v2/global/dinov3_global_chm_v2_ml3"
 NIVEL = 10
@@ -63,6 +63,16 @@ def rejilla(bbox: tuple) -> tuple[Any, int, int]:
     return from_origin(x0, y1, paso, paso), max(1, math.ceil((y1 - y0) / paso)), max(1, math.ceil((x1 - x0) / paso))
 
 
+def nivel_overview(paso: float, factores: tuple[int, ...] = (2, 4, 8, 16, 32, 64)) -> int | None:
+    """El nivel de overview más grueso que no sea más grueso que el paso pedido (None = resolución nativa).
+    El WarpedVRT NO elige overviews solo: sin esto leía teselas de 32.768 px enteras (Mocoa: > 180 s)."""
+    nivel = None
+    for i, f in enumerate(factores):
+        if PASO_NATIVO * f <= paso:
+            nivel = i
+    return nivel
+
+
 def _leer_tesela(qk: str, tr: Any, alto: int, ancho: int) -> np.ndarray | None:
     import rasterio
     from rasterio.enums import Resampling
@@ -70,7 +80,9 @@ def _leer_tesela(qk: str, tr: Any, alto: int, ancho: int) -> np.ndarray | None:
     from rasterio.vrt import WarpedVRT
 
     try:
-        with rasterio.Env(**_eng()._GDAL_ENV), rasterio.open(f"{BASE}/chm/{qk}.tif") as src, WarpedVRT(
+        nivel = nivel_overview(abs(tr.a))
+        extra = {} if nivel is None else {"overview_level": nivel}
+        with rasterio.Env(**_eng()._GDAL_ENV), rasterio.open(f"{BASE}/chm/{qk}.tif", **extra) as src, WarpedVRT(
                 src, crs="EPSG:3857", transform=tr, width=ancho, height=alto, resampling=Resampling.average,
                 src_nodata=NODATA, nodata=NODATA) as vrt:
             return vrt.read(1)
@@ -120,7 +132,7 @@ def _clases(h: np.ndarray, ha: np.ndarray) -> list[dict]:
 def run_canopy_height(aoi_geojson: dict, limits: Any, *, min_height_m: float = 5.0) -> dict:
     eng = _eng()
     bbox = aoi_bbox(aoi_geojson)
-    check_aoi(bbox, limits)
+    check_lado(bbox, 1.0, "la altura del dosel")
     d = leer(bbox)
     if not d["teselas_leidas"]:
         raise eng.ImageryError("el CHMv2 no tiene teselas en esta zona (mar o fuera de cobertura)")
@@ -139,7 +151,8 @@ def run_canopy_height(aoi_geojson: dict, limits: Any, *, min_height_m: float = 5
         "aoi_valido_ha": round(float(ha.sum()), 2),
         "pct_sin_dato": round(100.0 * (1 - float(valido.sum()) / max(1, int(dentro.sum()))), 2),   # huecos de la fuente
         "altura_m": {"media": round(float(np.average(hv, weights=ha)), 2),
-                     **{f"p{p}": round(float(np.percentile(hv, p)), 1) for p in (50, 90, 98)}, "max": int(hv.max())},
+                     **{f"p{p}": round(float(np.percentile(hv, p)), 1) for p in (50, 90, 98, 99)}},
+        # sin «max»: el modelo da píxeles sueltos de 100+ m (Mocoa: 113 m), un artefacto; p99 es robusto
         "umbral_m": float(min_height_m), "ha_sobre_umbral": round(float(ha[sobre].sum()), 2),
         "pct_sobre_umbral": round(100.0 * float(ha[sobre].sum() / ha.sum()), 2),
         "ha_por_clase_de_altura": _clases(hv, ha),
