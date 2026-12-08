@@ -36,12 +36,14 @@ def registrar(mcp, wrap, provider, limits) -> None:
         max_cloud_pct: float | None = None,
         collection: Literal["sentinel-2-l2a", "landsat-c2-l2"] = "sentinel-2-l2a",
         max_px: int = 512,
+        radius_m: float = 500.0,
     ) -> CallToolResult:
         """VER LA IMAGEN: devuelve un PNG del AOI (≤ 1024 px; por defecto 512) para que un modelo con visión
         lo MIRE y describa lo que hay (una mina, un río desbordado, una vía nueva, si una «pérdida» es en
         realidad una nube), en color real, falso color (vegetación en rojo), agricultura, SWIR o un índice.
         Estiramiento p2–p98; lo GRIS es nube o sin dato, no suelo. Incluye la escena, la resolución y el %
-        enmascarado. Mirar no es medir: las cifras salen de imagery_ndvi / imagery_change / etc."""
+        enmascarado. Basta un PUNTO (lon, lat): se mira el cuadro de `radius_m` alrededor (por defecto 500 m →
+        1 km de lado). Mirar no es medir: las cifras salen de imagery_ndvi / imagery_change / etc."""
         return resultado(wrap(run_preview, provider, aoi_geojson, limits, product=product, date_from=date_from,
                               date_to=date_to, scene_id=scene_id, max_cloud_pct=max_cloud_pct,
-                              collection=collection, max_px=int(max_px)))
+                              collection=collection, max_px=int(max_px), radius_m=float(radius_m)))
