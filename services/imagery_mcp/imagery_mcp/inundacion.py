@@ -21,7 +21,7 @@ from typing import Any
 import numpy as np
 
 from imagery_mcp import hand, lienzo
-from imagery_mcp.aoi import aoi_bbox, check_aoi
+from imagery_mcp.aoi import aoi_bbox, check_aoi, dentro_del_aoi
 
 CAIDA_DB = -3.0
 PENDIENTE_MAX = 5.0
@@ -264,7 +264,10 @@ def run_flood(aoi_geojson: dict, limits: Any, *, event_date: str, days_before: i
         f_t = pool.submit(hand.relieve_en, rej, bbox)   # pendiente y HAND de una sola lectura del DEM
         a, d, (pend, alto) = f_a.result(), f_d.result(), f_t.result()
     umbral, criterio = _umbral(d.data, water_threshold_db)
-    mapa = _clasificar(a.data, d.data, umbral, pend, alto)
+    # se mide el POLÍGONO, no su recuadro (San Jacinto del Cauca contaba la inundación del municipio vecino)
+    dentro = dentro_del_aoi(a.data.shape, aoi_geojson, a.transform, a.crs)
+    mapa = np.where(dentro, _clasificar(a.data, d.data, umbral, pend, alto), np.nan).astype("float32")
+    n = max(1, int(dentro.sum()))
     ha = abs(a.transform.a * a.transform.e) / 1e4
     contar = {k: round(float((mapa == v).sum()) * ha, 2) for k, v in
               (("inundacion_nueva", NUEVA), ("agua_permanente", PERMANENTE), ("agua_que_se_retiro", RETIRADA))}
@@ -278,9 +281,9 @@ def run_flood(aoi_geojson: dict, limits: Any, *, event_date: str, days_before: i
         "orbita": {"relativa": antes[0]["orbita"][0], "direccion": antes[0]["orbita"][1]},
         "cobertura_huella_pct": round(100 * min(1.0, sum(e.get("cobertura", 1.0) for e in despues)), 1),
         "umbral_agua_db": round(umbral, 2), "criterio_umbral": criterio, "ha": contar,
-        "px_validos_pct": round(100.0 * float((np.isfinite(a.data) & np.isfinite(d.data)).mean()), 1),
-        "px_ladera_descartados_pct": round(100.0 * float((np.nan_to_num(pend) > PENDIENTE_MAX).mean()), 1),
-        "px_altos_sobre_cauce_descartados_pct": round(100.0 * float(_fuera(np.zeros_like(alto), alto).mean()), 1),
+        "px_validos_pct": round(100.0 * int((np.isfinite(a.data) & np.isfinite(d.data) & dentro).sum()) / n, 1),
+        "px_ladera_descartados_pct": round(100.0 * int(((np.nan_to_num(pend) > PENDIENTE_MAX) & dentro).sum()) / n, 1),
+        "px_altos_sobre_cauce_descartados_pct": round(100.0 * int((_fuera(np.zeros_like(alto), alto) & dentro).sum()) / n, 1),
         "ha_px": round(ha, 4),
         "advertencia": "el radar no ve agua bajo bosque cerrado ni entre edificios; pavimento muy liso da falsos positivos",
         "fuente": "Sentinel-1 RTC (Planetary Computer) + DEM Copernicus GLO-30 (pendiente y HAND)",

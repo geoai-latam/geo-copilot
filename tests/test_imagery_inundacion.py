@@ -15,7 +15,8 @@ from imagery_mcp import engine, inundacion, lienzo, tools_inundacion
 from imagery_mcp.config import Limits
 from rasterio.transform import from_origin
 
-AOI = {"type": "Polygon", "coordinates": [[[-75.2, 8.6], [-75.18, 8.6], [-75.18, 8.62], [-75.2, 8.62], [-75.2, 8.6]]]}
+# cubre la rejilla falsa (_TR: 400 × 400 m en UTM 18N)
+AOI = {"type": "Polygon", "coordinates": [[[-75.183, 8.635], [-75.177, 8.635], [-75.177, 8.641], [-75.183, 8.641], [-75.183, 8.635]]]}
 _TR = from_origin(480000, 955000, 10, 10)
 
 
@@ -161,3 +162,13 @@ def test_el_corte_se_abre_en_la_overview_que_no_es_mas_gruesa_que_la_rejilla():
     nivel = [inundacion._nivel_overview(ds, SimpleNamespace(transform=Affine(px, 0, 0, 0, -px, 0)))
              for px in (10.0, 15.0, 20.0, 35.0, 40.0, 500.0)]
     assert nivel == [None, None, 0, 0, 1, 3]   # 0 = overview 2×; 500 m: la más gruesa que hay (16×)
+
+
+def test_se_mide_el_poligono_no_su_recuadro(radar):
+    """San Jacinto del Cauca contaba la inundación del municipio vecino que caía en su recuadro."""
+    mitad_este = {"type": "Polygon", "coordinates": [[[-75.17994, 8.635], [-75.177, 8.635], [-75.177, 8.641],
+                                                      [-75.17994, 8.641], [-75.17994, 8.635]]]}
+    r = inundacion.run_flood(mitad_este, Limits(), event_date="2021-08-27")
+    # la inundación nueva (columnas 5–19) y el río (0–4) quedan en la mitad oeste: fuera del polígono
+    assert r["ha"]["inundacion_nueva"] == 0.0 and r["ha"]["agua_permanente"] == 0.0
+    assert r["ha"]["agua_que_se_retiro"] == pytest.approx(1.0, abs=0.05)   # la ciénaga (30–39) sí está dentro
