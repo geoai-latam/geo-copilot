@@ -27,27 +27,29 @@ PREFIJO = "/tiles-res/"
 _ID = re.compile(r"^[0-9a-f]{32}$")
 #: Rampas admitidas (de rio-tiler). Las categóricas se leen con vecino más próximo.
 COLORMAPS = ("rdylgn", "rdylgn_r", "rdbu", "rdbu_r", "viridis", "magma", "greys", "ylorrd", "blues",
-             "reds", "spectral", "tab10")
+             "reds", "spectral", "tab10", "rgb")
 CATEGORICAS = ("tab10",)
 _candado = threading.Lock()
 
 
 def guardar(data: np.ndarray, transform: Any, crs: Any) -> str:
-    """Guarda el ráster (2D) y devuelve su id. NaN = sin dato (transparente en las teselas)."""
+    """Guarda el ráster (2D, o (3, H, W) para color: se pinta con colormap="rgb") y devuelve su id.
+    NaN = sin dato (transparente en las teselas)."""
     import rasterio
 
     os.makedirs(DIR, exist_ok=True)
     _purgar()
     ident = uuid.uuid4().hex
     arr = np.asarray(data, dtype="float32")
-    perfil = {"driver": "GTiff", "height": arr.shape[0], "width": arr.shape[1], "count": 1,
+    arr = arr if arr.ndim == 3 else arr[None]
+    perfil = {"driver": "GTiff", "height": arr.shape[1], "width": arr.shape[2], "count": arr.shape[0],
               "dtype": "float32", "crs": crs, "transform": transform, "nodata": float("nan"),
               "compress": "deflate"}
-    if min(arr.shape) >= 256:
+    if min(arr.shape[1:]) >= 256:
         perfil.update(tiled=True, blockxsize=256, blockysize=256)
     with rasterio.open(ruta_de(ident), "w", **perfil) as dst:
-        dst.write(arr, 1)
-        niveles = [f for f in (2, 4, 8, 16) if max(arr.shape) // f >= 256]
+        dst.write(arr)
+        niveles = [f for f in (2, 4, 8, 16) if max(arr.shape[1:]) // f >= 256]
         if niveles:
             dst.build_overviews(niveles, rasterio.enums.Resampling.average)
     return ident
@@ -132,14 +134,18 @@ class LienzoTiles:
                 img = src.tile(x, y, z, tilesize=256, resampling_method=metodo)
         except TileOutsideBounds:
             return _TRANSPARENT_PNG
-        valores = img.data[0].astype("float64")
-        valido = (img.mask != 0) & np.isfinite(valores)
+        valores = img.data.astype("float64")
+        valido = (img.mask != 0) & np.isfinite(valores).all(axis=0)
         if not valido.any():
             return _TRANSPARENT_PNG
         lo, hi = rescale
+        if colormap == "rgb" and valores.shape[0] == 3:
+            rgb = (np.clip((np.nan_to_num(valores) - lo) / max(1e-9, hi - lo), 0, 1) * 255).astype("uint8")
+            return ImageData(np.ma.MaskedArray(rgb, mask=np.broadcast_to(~valido, rgb.shape))).render(img_format="PNG")
+        valores = valores[0]
         if colormap in CATEGORICAS:   # clases 0..9 tal cual: cada una su color
             gris = np.clip(np.nan_to_num(valores), 0, 255).astype("uint8")
         else:
             gris = (np.clip((np.nan_to_num(valores) - lo) / max(1e-9, hi - lo), 0, 1) * 255).astype("uint8")
         return ImageData(np.ma.MaskedArray(gris[None], mask=~valido[None])).render(
-            img_format="PNG", colormap=cmap.get(colormap))
+            img_format="PNG", colormap=cmap.get("viridis" if colormap == "rgb" else colormap))

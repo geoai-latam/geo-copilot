@@ -30,6 +30,9 @@ roadmap GEO_COPILOT). Spec completo: `docs/SPEC_C3_IMAGERY_MCP_2026-07-19.md`.
 | `imagery_zonal_stats` | compute | índice por feature (`<índice>_mean`…; `index`, `collection`) |
 | `imagery_composite` | compute | imagen en color RGB (`combo`: true_color / false_color / agriculture / swir) + `tiles` |
 | `imagery_band_math` | compute | índice por fórmula: recetas `evi`/`savi`/`bsi` o `expression` propia (AST de lista blanca, nunca `eval`) + capa `/tiles-res/` |
+| `imagery_find_pairs` | read | pares de escenas antes/después de un hito (misma tesela/órbita, época del año, radiometría); `imagery_change` acepta `scene_a`/`scene_b` |
+| `imagery_time_series` | compute | serie de un índice por AOI (≤24 fechas, ≤3 años): media/p10/p50/p90 y % válido por fecha, mensual y fenología (pico, amplitud, Theil–Sen) |
+| `imagery_cloudfree_composite` | compute | mediana sin nubes de ≤12 escenas (color real o índice), cobertura frente a la mejor escena sola + capa `/tiles-res/` |
 
 ## Teselas (contrato de la capa visual)
 

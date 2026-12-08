@@ -25,6 +25,7 @@ TOOL_SCOPES: dict[str, str] = {
     "imagery_band_math": SCOPE_COMPUTE,
     "imagery_find_pairs": SCOPE_READ,
     "imagery_time_series": SCOPE_COMPUTE,
+    "imagery_cloudfree_composite": SCOPE_COMPUTE,
     "imagery_change": SCOPE_COMPUTE,
     "imagery_zonal_stats": SCOPE_COMPUTE,
     "imagery_composite": SCOPE_COMPUTE,
