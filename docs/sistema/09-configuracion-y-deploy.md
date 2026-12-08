@@ -36,7 +36,7 @@ reparte entre variables de entorno, YAMLs editables y los Dockerfiles.
 | `config/arcgis_servers.yaml` | Servidores ArcGIS verificados para el connector de discovery legacy. |
 | `semantic_layer/entities.yaml` | Mapa entidad de negocio → tabla PostGIS. **Hoy es solo un fallback/override**: la fuente primaria es la introspección automática del esquema (ver 9.6). |
 | `config/mcp_servers.yaml` | **Servidores MCP que conecta el MCP Hub** (id, url, auth por referencia `env:VAR`, conformance, trust, allowlist de tools, política de riesgo/HITL, prefijos de teselas). Enchufar un servicio = editar este YAML, sin tocar código. Ruta alternativa con `MCP_SERVERS_PATH` (p. ej. `config/mcp_servers.local.yaml`, no versionado). Ver [12-como-enchufar-un-mcp](12-como-enchufar-un-mcp.md). |
-| `services/imagery_mcp/` | Servicio MCP aparte (imagery satelital); tiene su propio `Dockerfile`, `requirements.txt` y `config.py`. Para la app es el servidor `id: imagery` del YAML. |
+| [imagery-mcp](https://github.com/geoai-latam/imagery-mcp) (repo propio) | Servicio MCP aparte (imagery satelital); tiene su propio `Dockerfile`, `requirements.txt` y `config.py`. Para la app es el servidor `id: imagery` del YAML. |
 | `services/hello_geo/`, `packages/geo_mcp_kit/` | Servidor MCP de ejemplo y kit compartido para escribir servidores MCP geo. |
 | `pyproject.toml` | Dependencias Python + configuración de pytest, ruff, mypy. |
 | `frontend/package.json` | Dependencias JS + scripts (`dev`/`build`/`test`/`test:e2e`). |
@@ -310,7 +310,7 @@ Puntos clave (por qué el diseño es así):
   comparte) y monta el socket `:ro`. Es un **haproxy propio**
   (`haproxy:3.0-alpine`) con **allowlist de ruta exacta**. Tiene su propia
   sección abajo: **léela antes de tocarlo**.
-- **`imagery-mcp`** — servicio MCP aparte (build en `services/imagery_mcp/`).
+- **`imagery-mcp`** — servicio MCP aparte (imagen `ghcr.io/geoai-latam/imagery-mcp` ([repo propio](https://github.com/geoai-latam/imagery-mcp))).
   **Único servicio con egress a catálogos STAC externos.** Claves vía
   `IMAGERY_MCP_KEYS` (JSON con scopes y rate limit). La app lo usa como un
   servidor más del MCP Hub (`id: imagery` en `config/mcp_servers.yaml`).
@@ -708,7 +708,7 @@ Riesgos cubiertos en código:
   REST y WebSocket (paridad).
 - **Approval hijacking / IDOR** (SEC-3): aprobaciones atadas a `session_id`; otra
   sesión no puede confirmarlas (404/403).
-- **Imagery fail-closed**: `TOOL_SCOPES` en `services/imagery_mcp/imagery_mcp/auth.py`
+- **Imagery fail-closed**: `TOOL_SCOPES` en `imagery_mcp/auth.py` del [repo imagery-mcp](https://github.com/geoai-latam/imagery-mcp)
   mapea cada tool a su scope; **toda tool nueva que no se agregue ahí queda
   denegada (403)**. El servicio rehúsa arrancar sin claves.
 - **Error leakage**: los errores al cliente se sanitizan (sin paths ni stack
@@ -751,7 +751,7 @@ Solo edita `config/discovery_catalog.yaml` (entidades con `aliases`/`owners`/
 
 ### Añadir una tool nueva al imagery-mcp
 
-1. Regístrala con `@mcp.tool()` en `services/imagery_mcp/imagery_mcp/server.py`
+1. Regístrala con `@mcp.tool()` en `imagery_mcp/server.py` del [repo imagery-mcp](https://github.com/geoai-latam/imagery-mcp)
    (que devuelva un `GeoResult`, ver `imagery_mcp/georesult.py`).
 2. **Añádela a `TOOL_SCOPES`** en `auth.py` con su scope (`imagery:read` o
    `imagery:compute`). Si no, queda inalcanzable con **403** (fail-closed).

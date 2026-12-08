@@ -12,7 +12,7 @@
 # pequeños de uso general: los datos del usuario, el geocodificador); el resto se activa con find_tools.
 
 servers:
-  # Imagery satelital y capas globales (servicio imagery-mcp del compose; tools en services/imagery_mcp/README.md).
+  # Imagery satelital y capas globales (servicio imagery-mcp del compose; tools en el README de github.com/geoai-latam/imagery-mcp).
   # Primer servidor que entra por el hub genérico: el núcleo ya no tiene código propio de imagery.
   - id: imagery
     url: http://imagery-mcp:9100/mcp

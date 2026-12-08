@@ -208,9 +208,6 @@ jobs:
           - name: sandbox
             context: .
             dockerfile: docker/Dockerfile.sandbox
-          - name: imagery-mcp
-            context: .
-            dockerfile: services/imagery_mcp/Dockerfile
           - name: arcgis-mcp
             context: .
             dockerfile: services/arcgis_mcp/Dockerfile
@@ -327,7 +324,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: [app, frontend, sandbox, imagery-mcp, arcgis-mcp, lugares-mcp, ogc-mcp, datos-abiertos-mcp, rutas-mcp, dane-mcp, amenazas-mcp]
+        name: [app, frontend, sandbox, arcgis-mcp, lugares-mcp, ogc-mcp, datos-abiertos-mcp, rutas-mcp, dane-mcp, amenazas-mcp]
 
     env:
       IMAGEN: ghcr.io/${{ github.repository_owner }}/geo-copilot-${{ matrix.name }}

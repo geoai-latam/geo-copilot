@@ -187,7 +187,7 @@ símbolos siguen en inglés, como el resto del repositorio.
 ## Las cinco reglas que muerden si no las conoces
 
 1. **Toda tool nueva del `imagery-mcp` va también en `TOOL_SCOPES`**
-   (`services/imagery_mcp/imagery_mcp/auth.py`). Si no la registras, queda denegada con 403. El
+   (`imagery_mcp/auth.py` del [repo imagery-mcp](https://github.com/geoai-latam/imagery-mcp)). Si no la registras, queda denegada con 403. El
    servicio es *fail-closed* a propósito, así que el síntoma no te va a decir qué falta.
 2. **Nada de heurísticas.** Se borraron ~1.350 líneas de plantillas SQL, listas de palabras clave,
    umbrales mágicos y mapeos fijos. Toda decisión semántica la toma el LLM viendo el contexto real

@@ -421,7 +421,10 @@ def test_todo_servicio_con_otel_recibe_el_endpoint():
         env = servicio.get("environment") or {}
         nombres = set(env) if isinstance(env, dict) else {e.split("=", 1)[0] for e in env}
         assert "OTEL_EXPORTER_OTLP_ENDPOINT" in nombres, nombre
-    assert revisados >= 2  # imagery-mcp y arcgis-mcp
+    assert revisados >= 1  # arcgis-mcp y los demás que se construyen aquí
+    # imagery-mcp llega como imagen de su repo (instala geo_mcp_kit[otel]): su endpoint, explícito
+    env = _yaml(BASE)["services"]["imagery-mcp"]["environment"]
+    assert any(str(e).startswith("OTEL_EXPORTER_OTLP_ENDPOINT=") for e in env)
 
 
 # --------------------------------------------------------------------------- runbook y scripts
@@ -436,9 +439,11 @@ def test_runbook_verifica_lo_que_de_verdad_muestra_docker():
     linea_ps = next(linea for linea in runbook.splitlines() if linea.startswith("$C ps -a"))
     sanos = linea_ps.split("«healthy»")[0]
     assert all(s in sanos for s in ("imagery", "arcgis", "app", "frontend")), sanos
-    for servicio in ("imagery_mcp", "arcgis_mcp"):
-        dockerfile = (RAIZ / "services" / servicio / "Dockerfile").read_text(encoding="utf-8")
-        assert "HEALTHCHECK" in dockerfile, servicio
+    dockerfile = (RAIZ / "services" / "arcgis_mcp" / "Dockerfile").read_text(encoding="utf-8")
+    assert "HEALTHCHECK" in dockerfile
+    # imagery-mcp vive en su repo (github.com/geoai-latam/imagery-mcp, cuyo Dockerfile trae HEALTHCHECK):
+    # aquí solo se usa su imagen, fijada
+    assert "ghcr.io/geoai-latam/imagery-mcp:sha-" in _yaml(BASE)["services"]["imagery-mcp"]["image"]
     # la sonda del frontend prueba SU nginx (certificado y estáticos), no la app: /health la atraviesa
     frontend = (RAIZ / "docker" / "Dockerfile.frontend").read_text(encoding="utf-8")
     sonda = frontend[frontend.index("HEALTHCHECK"):].split("CMD", 1)[1].splitlines()[0]

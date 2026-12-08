@@ -1,6 +1,6 @@
 # 24 · Capas globales en imagery-mcp: cobertura, población y radar
 
-Tres herramientas nuevas de `imagery-mcp` (`services/imagery_mcp/imagery_mcp/tools_globales.py`), para preguntas
+Tres herramientas nuevas de `imagery-mcp` (`imagery_mcp/tools_globales.py` del [repo imagery-mcp](https://github.com/geoai-latam/imagery-mcp)), para preguntas
 que la óptica de Sentinel-2/Landsat no responde sola.
 
 | Herramienta | Fuente | Qué da |
@@ -19,7 +19,7 @@ que la óptica de Sentinel-2/Landsat no responde sola.
   de 2020 son proyecciones. Las herramientas lo dicen.
 - El radar ve a través de las nubes. El umbral de agua es un **criterio** (−15 a −20 dB en la literatura).
 
-## Verdades (`tests/test_imagery_globales_vivo.py`)
+## Verdades (`tests/test_imagery_globales_vivo.py` del [repo imagery-mcp](https://github.com/geoai-latam/imagery-mcp))
 
 - Radar contra óptico, dos sensores distintos: Embalse de Tominé 29,4 % «liso» (S1) contra 29,0 % de agua
   (WorldCover); centro de Bogotá ~0 % los dos, mayoría «Construido» (83,5 %).

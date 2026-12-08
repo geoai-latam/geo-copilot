@@ -322,7 +322,7 @@ Hay un servidor de ejemplo (`services/hello_geo`, perfil `examples` del compose)
 
 ## Análisis de imágenes satelitales (imagery-mcp)
 
-`imagery-mcp` es un **microservicio aparte** —para la app, el servidor `id: imagery` del MCP Hub— (`services/imagery_mcp/`) que expone **5 tools** sobre
+`imagery-mcp` es un **microservicio aparte** —para la app, el servidor `id: imagery` del MCP Hub— ([repo propio](https://github.com/geoai-latam/imagery-mcp)) que expone **5 tools** sobre
 Sentinel-2 L2A vía STAC→COG (`planetary-computer` / `earth-search`):
 
 | Tool | Scope | Qué hace |
@@ -335,7 +335,7 @@ Sentinel-2 L2A vía STAC→COG (`planetary-computer` / `earth-search`):
 
 **Seguridad (fail-closed):** autenticación **Bearer** (sha256, comparación en tiempo constante),
 scopes `imagery:read` / `imagery:compute`, y un mapa `TOOL_SCOPES`
-(`services/imagery_mcp/imagery_mcp/auth.py`) que asigna a cada tool su scope. **Toda tool nueva que
+(`imagery_mcp/auth.py` del [repo imagery-mcp](https://github.com/geoai-latam/imagery-mcp)) que asigna a cada tool su scope. **Toda tool nueva que
 no se agregue a `TOOL_SCOPES` queda denegada con 403.** Rate limit por ventana deslizante (las
 teselas pesan 0.05). El servicio **rehúsa arrancar** si `IMAGERY_MCP_KEYS` está vacío.
 
@@ -859,7 +859,7 @@ GEO_COPILOT/
 **Convenciones de commits:** `feat:` · `fix:` · `docs:` · `refactor:` · `test:`
 
 > **Nota agentic:** si añades una tool nueva al `imagery-mcp`, debes registrarla también en
-> `TOOL_SCOPES` (`services/imagery_mcp/imagery_mcp/auth.py`) o quedará denegada con 403 (fail-closed).
+> `TOOL_SCOPES` (`imagery_mcp/auth.py` del [repo imagery-mcp](https://github.com/geoai-latam/imagery-mcp)) o quedará denegada con 403 (fail-closed).
 
 ---
 

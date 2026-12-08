@@ -93,7 +93,7 @@ flowchart TB
 | **frontend** | `docker/Dockerfile.frontend` | Bundle Vite servido por nginx | nginx actúa de **BFF**: inyecta `X-API-Key` en `/api` y `/ws` server-side (el navegador nunca lleva la clave). |
 | **sandbox** | `docker/Dockerfile.sandbox` | Contenedor endurecido para el código Python del LLM | `network_mode:none`, `read_only:true`, `cap_drop:ALL`, `tmpfs /tmp`, `no-new-privileges`. |
 | **docker-socket-proxy** | `haproxy:3.0-alpine` + `docker/docker-socket-mediator.cfg` | Único mediador entre `app` y el daemon Docker | Red aislada `docker_proxy` (internal). **Allowlist de ruta exacta** (solo el `exec` contra `geo_copilot_sandbox`) + filtro del cuerpo; todo lo demás 403. **No** es `tecnativa/docker-socket-proxy`: ver [la allowlist del proxy](09-configuracion-y-deploy.md#la-allowlist-del-docker-socket-proxy--no-la-cambies-sin-leer-esto). |
-| **imagery-mcp** | build en `services/imagery_mcp/` | Servicio MCP de imagen satelital (aparte). Es **un servidor más** del MCP Hub (`config/mcp_servers.yaml`, `id: imagery`) | **Único servicio con egress a catálogos STAC.** Auth por API keys (`IMAGERY_MCP_KEYS`). |
+| **imagery-mcp** | imagen `ghcr.io/geoai-latam/imagery-mcp` ([repo propio](https://github.com/geoai-latam/imagery-mcp)) | Servicio MCP de imagen satelital (aparte). Es **un servidor más** del MCP Hub (`config/mcp_servers.yaml`, `id: imagery`) | **Único servicio con egress a catálogos STAC.** Auth por API keys (`IMAGERY_MCP_KEYS`). |
 | **arcgis-mcp** | build en `services/arcgis_mcp/` | Servidor MCP de ArcGIS (T5.2): buscar en ArcGIS Hub, describir servicios y traer capas. Lo usa el **propio núcleo** para Discovery (`config/mcp_servers.yaml`, `id: arcgis`, `tools.agent: []`: el LLM no ve sus tools) | **Único servicio con egress a servicios ArcGIS arbitrarios**: bloquea IPs internas y fija la IP resuelta (anti DNS rebinding); `ARCGIS_ALLOWED_DOMAINS` opcional. Auth por API keys (`ARCGIS_MCP_KEYS`). `read_only`, `cap_drop:ALL`. Puerto solo en `127.0.0.1:9400` (para Claude Desktop). |
 | **hello-geo** | build en `services/hello_geo/` (perfil `examples`, no arranca por defecto) | Servidor MCP de **ejemplo** sobre `packages/geo_mcp_kit` | Solo red interna. Sirve para probar cómo se enchufa un MCP. |
 
@@ -313,7 +313,7 @@ Lo que el hub hace por el agente (el LLM decide, el código pone hechos):
 - **Defensa contra inyección.** Tras la salida de un servidor `untrusted`,
   llamar a una tool de **otro** servidor en el mismo turno exige aprobación humana.
 
-`imagery-mcp` (`services/imagery_mcp/`) es simplemente el servidor `id: imagery`
+`imagery-mcp` ([repo propio](https://github.com/geoai-latam/imagery-mcp)) es simplemente el servidor `id: imagery`
 del YAML (G2, `trusted`, teselas `/tiles/`, `/tiles-diff/`, `/tiles-rgb/`). Su
 aislamiento se mantiene: es el único proceso con egress a internet (catálogos
 STAC y capas globales) y tiene su propio auth, rate-limit y scopes. Sus 30 tools devuelven
@@ -335,7 +335,7 @@ STAC y capas globales) y tiene su propio auth, rate-limit y scopes. Sus 30 tools
   licencia y cita.
 
 La lista completa, con argumentos y fuentes, está en
-[`services/imagery_mcp/README.md`](../../services/imagery_mcp/README.md). Las cifras se miden **dentro del
+[README de imagery-mcp](https://github.com/geoai-latam/imagery-mcp#readme). Las cifras se miden **dentro del
 polígono** del AOI (no de su recuadro). Al cambiar o añadir tools, el pinning de la app las deja
 deshabilitadas o pendientes hasta re-aprobarlas: `python -m geo_copilot.platform.mcp.aprobar --servidor
 imagery --todas` (muestra el diff) y luego `--por <quién> --si`.
