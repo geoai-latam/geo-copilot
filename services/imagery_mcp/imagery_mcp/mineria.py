@@ -25,7 +25,8 @@ from imagery_mcp import embeddings as emb_mod
 from imagery_mcp.aoi import aoi_bbox, check_lado
 from imagery_mcp.embeddings_ops import _capa, _mascara
 
-SUELO_DESNUDO, AGUA = 60, 80
+SUELO_DESNUDO, AGUA, CONSTRUIDO = 60, 80, 50
+RADIO_ENTORNO_M = 500
 MAX_PARCHES = 15
 GSW = ("https://storage.googleapis.com/global-surface-water/downloads2021/occurrence/"
        "occurrence_{tesela}v1_4_2021.tif")
@@ -101,8 +102,23 @@ def _area_centro(anillo: np.ndarray) -> tuple[float, float, float]:
     return abs(a), float(((x[:-1] + x[1:]) * cruz).sum() / (6 * a)), float(((y[:-1] + y[1:]) * cruz).sum() / (6 * a))
 
 
-def parches(mascara: np.ndarray, emb: Any, cambio: np.ndarray, max_n: int = MAX_PARCHES) -> list[dict]:
-    """Los parches contiguos de la máscara, de mayor a menor, con ha, centro (lon, lat) y cambio medio."""
+def construido_cerca(wc: np.ndarray, emb: Any, cx: float, cy: float, radio_m: float = RADIO_ENTORNO_M) -> float | None:
+    """% de WorldCover «construido» a `radio_m` del centro (sobre los píxeles con dato).
+
+    Muestra etiquetada 2026-12-08 (16 parches, ANM + imagen): las minas tuvieron 0–3,7 % (incluidas dos
+    canteras con título dentro de Bogotá) y las obras urbanas 28,7–60,6 %. El embedding no las separaba."""
+    col, fila = ~emb.transform * (cx, cy)
+    r = radio_m / abs(emb.transform.a)
+    yy, xx = np.ogrid[:wc.shape[0], :wc.shape[1]]
+    validos = ((yy - fila) ** 2 + (xx - col) ** 2 <= r * r) & (wc > 0)
+    n = int(validos.sum())
+    return round(100.0 * int((validos & (wc == CONSTRUIDO)).sum()) / n, 1) if n else None
+
+
+def parches(mascara: np.ndarray, emb: Any, cambio: np.ndarray, max_n: int = MAX_PARCHES,
+            wc: np.ndarray | None = None) -> list[dict]:
+    """Los parches contiguos de la máscara, de mayor a menor, con ha, centro (lon, lat), cambio medio y,
+    con `wc`, el % construido a 500 m (entorno urbano)."""
     from rasterio.features import rasterize, shapes
     from rasterio.warp import transform as reproyectar
 
@@ -117,8 +133,11 @@ def parches(mascara: np.ndarray, emb: Any, cambio: np.ndarray, max_n: int = MAX_
     for area, cx, cy, geom in cand[:max_n]:
         lon, lat = reproyectar(emb.crs, "EPSG:4326", [cx], [cy])
         dentro = rasterize([geom], out_shape=mascara.shape, transform=emb.transform).astype(bool)
-        out.append({"ha": round(float(area) / 1e4, 2), "lon": round(float(lon[0]), 5), "lat": round(float(lat[0]), 5),
-                    "cambio_medio": round(float(np.nanmean(cambio[dentro])), 3)})
+        p = {"ha": round(float(area) / 1e4, 2), "lon": round(float(lon[0]), 5), "lat": round(float(lat[0]), 5),
+             "cambio_medio": round(float(np.nanmean(cambio[dentro])), 3)}
+        if wc is not None:
+            p["construido_500m_pct"] = construido_cerca(wc, emb, cx, cy)
+        out.append(p)
     return out
 
 
@@ -170,7 +189,11 @@ def run_mining_signals(aoi_geojson: dict, limits: Any, *, year_a: int = 2018, ye
         "cambio_fuerte_ha": round(float(fuerte.sum()) * ha, 2),
         "cambio_fuerte_por_cobertura_2021_ha": dict(sorted(clases.items(), key=lambda kv: -kv[1])),
         "indicio_fuera_de_cauce_ha": round(float(indicio.sum()) * ha, 2),
-        "parches": parches(indicio, a, cambio),
+        "parches": parches(indicio, a, cambio, wc=wc),
+        "construido_500m_pct_significa": "% de WorldCover 2021 «construido» a 500 m del parche. En una muestra "
+                                         "etiquetada (16 parches) las minas tuvieron ≤4 % y las obras urbanas "
+                                         "(bodegas, urbanizaciones) ≥29 %: si es alto, mira imagery_preview antes de "
+                                         "llamarlo minería",
         "en_cauce_historico_ha": round(float(en_cauce.sum()) * ha, 2),
         "parches_en_cauce": parches(en_cauce, a, cambio, max_n=10),
         "en_cauce_significa": "el píxel fue agua alguna vez entre 1984 y 2021: puede ser el río moviendo sus barras "
