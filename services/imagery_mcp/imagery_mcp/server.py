@@ -40,6 +40,7 @@ from imagery_mcp import (
     tools_quemas,
     tools_series,
     tools_terreno,
+    tools_urbano,
     tools_vista_previa,
     vista,
 )
@@ -442,6 +443,7 @@ tools_embeddings.registrar(mcp, _wrap, settings.limits)
 tools_inundacion.registrar(mcp, _wrap, settings.limits)
 tools_bosque.registrar(mcp, _wrap, settings.limits)
 tools_dosel.registrar(mcp, _wrap, settings.limits)
+tools_urbano.registrar(mcp, _wrap, settings.limits)
 
 
 # ---------------------------------------------------------------------------
