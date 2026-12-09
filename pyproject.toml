@@ -145,9 +145,9 @@ integration = [
 ]
 # imagery-mcp vive en su propio repo (github.com/geoai-latam/imagery-mcp) desde 2026-12-08. Aquí solo
 # queda la prueba de integración con el hub (tests/test_imagery_via_hub.py), que importa el paquete:
-# va FIJADO al mismo commit que la imagen del compose (sha-1183970).
+# va FIJADO al mismo commit que la imagen del compose (sha-e6cead1).
 imagery = [
-    "imagery-mcp @ https://github.com/geoai-latam/imagery-mcp/archive/1183970c8a7255d6b8e89674899001154227d1a6.tar.gz",
+    "imagery-mcp @ https://github.com/geoai-latam/imagery-mcp/archive/e6cead16d501fc5591039fc57451089d7b35f1b0.tar.gz",
 ]
 
 [project.scripts]
