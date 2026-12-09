@@ -402,7 +402,7 @@ services:
   # usa su imagen FIJADA; subirla es un cambio explícito (IMAGERY_IMAGEN para probar otra).
   # ---------------------------------------------------------------------------
   imagery-mcp:
-    image: ${IMAGERY_IMAGEN:-ghcr.io/geoai-latam/imagery-mcp:sha-1183970}
+    image: ${IMAGERY_IMAGEN:-ghcr.io/geoai-latam/imagery-mcp:sha-e6cead1}
     container_name: geo_copilot_imagery
     restart: unless-stopped
     environment:
