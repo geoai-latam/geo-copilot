@@ -147,6 +147,9 @@ def _candidato(x: dict) -> dict[str, Any]:
         **({"area_km2_aprox": _area_km2(x["geojson"])} if geom in ("Polygon", "MultiPolygon") else {}),
         "centro": [round(float(x["lon"]), 6), round(float(x["lat"]), 6)] if x.get("lon") else None,
         "bbox": _bbox(x),
+        # 2026-12-13: el aviso de lugares_limite llegaba DESPUÉS de elegir y 2 de 5 veces el agente
+        # respondía igual con la UPZ (159) lo pedido en la localidad (949). El hecho va donde se elige.
+        **({"parte_de": d} if (d := _division_que_lo_contiene(x)) else {}),
     }
 
 
@@ -195,6 +198,7 @@ def lugares_buscar(nombre: str, codigo_pais: str | None = None, limite: int = 5)
         except ErrorLugares as exc:
             return {"error": str(exc)}
         candidatos = [_candidato(x) for x in datos if isinstance(x, dict)]
+        candidatos += _divisiones_que_faltan(candidatos, params)
         nota = ("el área de los candidatos es APROXIMADA (límite simplificado, puede desviarse un 10 %): "
                 "sirve para distinguirlos; el área del lugar la da lugares_limite"
                 if candidatos else "ningún lugar con ese nombre")
@@ -202,6 +206,35 @@ def lugares_buscar(nombre: str, codigo_pais: str | None = None, limite: int = 5)
                                      "candidatos": candidatos, "nota": nota})
 
     return runner.run(buscar)
+
+
+def _divisiones_que_faltan(candidatos: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
+    """La división homónima que CONTIENE a un candidato (`parte_de`) y no salió en la búsqueda, como un
+    candidato más (`contiene_a`). Medido 2026-12-13: «Chapinero, Bogotá» solo trae la UPZ; el agente sabía
+    que era una parte, pero sin la localidad entre los candidatos contaba en la UPZ (2/8). Es un hecho más:
+    elige el agente. Si la búsqueda extra falla, se sigue sin ella."""
+    ya = {_sin_tildes(str(c["nombre"] or "").split(",")[0]) for c in candidatos} | {c["ref"] for c in candidatos}
+    extra: list[dict[str, Any]] = []
+    for c in candidatos[:MAX_CANDIDATOS]:
+        division = c.get("parte_de")
+        if not division or _sin_tildes(division) in ya or not c.get("centro") or len(extra) >= 2:
+            continue
+        ya.add(_sin_tildes(division))
+        try:
+            datos = _pedir("/search", {**params, "q": division, "limit": 3})
+        except ErrorLugares:
+            continue
+        lon, lat = c["centro"]
+        for x in datos if isinstance(datos, list) else []:
+            nuevo = _candidato(x) if isinstance(x, dict) else None
+            b = nuevo and nuevo["bbox"]
+            if (nuevo and b and nuevo["ref"] not in ya and nuevo["tiene_limite"]
+                    and _sin_tildes(str(nuevo["nombre"])).startswith(_sin_tildes(division))
+                    and b[0] <= lon <= b[2] and b[1] <= lat <= b[3]):
+                extra.append({**nuevo, "contiene_a": c["ref"]})
+                ya.add(nuevo["ref"])
+                break
+    return extra
 
 
 def _sin_tildes(texto: str) -> str:
@@ -217,7 +250,22 @@ def _division_que_lo_contiene(x: dict) -> str | None:
     if len(partes) < 2:
         return None
     propio = _sin_tildes(partes[0])
-    return next((p for p in partes[1:] if _sin_tildes(p) != propio and _sin_tildes(p) in propio), None)
+    # 2026-12-13: «UPZ Chapinero» está en «Localidad Chapinero» con el MISMO nombre y otro tipo de división;
+    # sin el aviso el agente contaba en la UPZ (159 lotes) lo pedido en la localidad (949).
+    return next((p for p in partes[1:] if _sin_tildes(p) != propio
+                 and (_sin_tildes(p) in propio or (_nombre_sin_tipo(p) and _nombre_sin_tipo(p) == _nombre_sin_tipo(propio)))),
+                None)
+
+
+_TIPOS_DIVISION = re.compile(r"^(upzs?|upl|localidad|comuna|barrio|vereda|corregimiento|sector|zona)\s+")
+
+
+def _nombre_sin_tipo(texto: str) -> str:
+    """«UPZ Chapinero» y «Localidad Chapinero» → «chapinero». Un nombre SIN tipo («Chapinero») no cuenta:
+    no se sabe qué división es."""
+    t = _sin_tildes(texto).strip()
+    sin = _TIPOS_DIVISION.sub("", t)
+    return sin if sin != t else ""
 
 
 @mcp.tool(
