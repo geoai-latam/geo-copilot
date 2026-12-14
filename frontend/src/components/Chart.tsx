@@ -80,7 +80,9 @@ export function Chart({ visualization }: ChartProps) {
             cx="50%"
             cy="50%"
             outerRadius={80}
-            label={({ name, percent }) => `${name}: ${(percent * 100).toFixed(0)}%`}
+            // Recharts 3 tipa `percent` como opcional: sin él no se inventa un 0 %.
+            label={({ name, percent }) =>
+              percent === undefined ? `${name}` : `${name}: ${(percent * 100).toFixed(0)}%`}
           >
             {formattedData.map((_, index) => (
               <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
