@@ -1,8 +1,102 @@
-@import url("https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap");
+@import url('https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap')
+layer(base);
 
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import 'tailwindcss';
+
+@theme {
+  --color-primary-50: #f3f8f5;
+  --color-primary-100: #e2f0e7;
+  --color-primary-200: #c2dfcd;
+  --color-primary-300: #9bc8ad;
+  --color-primary-400: #6fae89;
+  --color-primary-500: #4a8568;
+  --color-primary-600: #2d6a4f;
+  --color-primary-700: #235740;
+  --color-primary-800: #1c4634;
+  --color-primary-900: #143329;
+
+  --color-geo-dark: #faf8f2;
+  --color-geo-darker: #f1ede2;
+  --color-geo-accent: #2d6a4f;
+  --color-geo-highlight: #2d6a4f;
+  --color-geo-coral: #b54a36;
+  --color-geo-glow: #4a8568;
+  --color-geo-bg: #faf8f2;
+  --color-geo-bg-2: #f1ede2;
+  --color-geo-surface: #ffffff;
+  --color-geo-surface-2: #f5f1e6;
+  --color-geo-surface-3: #e8e3d4;
+  --color-geo-border: #e5dfce;
+  --color-geo-border-strong: #c8c1ad;
+  --color-geo-text: #1f2a23;
+  --color-geo-text-dim: #5a6359;
+  --color-geo-text-mute: #8b9087;
+  --color-geo-ok: #3f8a5f;
+  --color-geo-warn: #b07a1c;
+  --color-geo-danger: #b54a36;
+  --color-geo-info: #3d6a9e;
+
+  --color-status-info: #3d6a9e;
+  --color-status-success: #3f8a5f;
+  --color-status-warning: #b07a1c;
+  --color-status-error: #b54a36;
+
+  --spacing-panel-collapsed: 56px;
+  --spacing-panel-left: 280px;
+  --spacing-chat-medium: 400px;
+  --spacing-chat-expanded: 460px;
+  --spacing-topbar: 44px;
+  --spacing-rail: 56px;
+  --spacing-statusbar: 32px;
+
+  --radius-panel: 10px;
+  --radius-card: 10px;
+
+  --font-sans:
+    Geist, Inter Tight, system-ui, -apple-system, BlinkMacSystemFont, Segoe UI,
+    Roboto, sans-serif;
+  --font-mono:
+    JetBrains Mono, IBM Plex Mono, ui-monospace, SFMono-Regular, Menlo,
+    monospace;
+
+  --transition-duration-panel: 200ms;
+
+  --width-panel-collapsed: 56px;
+  --width-panel-left: 280px;
+  --width-chat-medium: 400px;
+  --width-chat-expanded: 460px;
+  --width-rail: 56px;
+
+  --min-width-panel-collapsed: 56px;
+
+  --container-chat-expanded: 460px;
+
+  --shadow-glow: 0 2px 10px rgba(31, 42, 35, 0.06);
+  --shadow-glow-sm: 0 1px 4px rgba(31, 42, 35, 0.04);
+  --shadow-inner-glow: inset 0 0 0 1px rgba(45, 106, 79, 0.1);
+
+  --backdrop-blur-xs: 2px;
+
+  --animate-pulse-slow: pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+/*
+  The default border color has changed to `currentcolor` in Tailwind CSS v4,
+  so we've added these compatibility styles to make sure everything still
+  looks the same as it did with Tailwind CSS v3.
+
+  If we ever want to remove these styles, we need to add an explicit border
+  color utility to any element that depends on these defaults.
+*/
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-gray-200, currentcolor);
+  }
+}
 
 /* ─── design tokens ───────────────────────────────────────── */
 :root {
@@ -796,7 +890,7 @@ input, textarea { font: inherit; color: inherit; }
 .error-boundary .eb-retry:hover { filter: brightness(1.08); }
 
 /* legacy button names retargeted */
-.btn { @apply inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded text-xs font-medium transition-all duration-150; }
+.btn { @apply inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-sm text-xs font-medium transition-all duration-150; }
 .btn-primary {
   background: var(--accent);
   color: #fff;

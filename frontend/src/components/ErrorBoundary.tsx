@@ -56,7 +56,7 @@ export class ErrorBoundary extends Component<Props, State> {
             La sección no pudo renderizarse. El resto de la aplicación sigue
             funcionando. Puedes reintentar o recargar la página.
           </p>
-          <pre className="eb-detail mb-4 max-w-xl whitespace-pre-wrap break-words p-3 text-left text-xs">
+          <pre className="eb-detail mb-4 max-w-xl whitespace-pre-wrap wrap-break-word p-3 text-left text-xs">
             {this.state.error.message}
           </pre>
           <button
