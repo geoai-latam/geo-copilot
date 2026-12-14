@@ -243,12 +243,17 @@
 - id: v-arc-chapinero-1000
   category: archivos
   query: "en el archivo de predios, ¿cuántos lotes de más de 1000 m² están en la localidad de Chapinero?"
-  medida: "límite de la localidad ∩ archivo con área > 1000 m²  -- 924 (MCP_ARCHIVOS_2026-10-04.md)"
+  # Remedido 2026-12-13 (geopandas, EPSG:9377, area_m2 > 1000 → 1.217 lotes en el archivo).
+  # Límite oficial IDECA (Mapa de Referencia, capa Localidad, 37,93 km²) y el de Nominatim
+  # (38,49 km²) dan LO MISMO: dentro entero 944 · punto interior 947 · intersecta 949.
+  # El 924 de 2026-10-04 no se reproduce con ningún límite ni predicado (el polígono de OSM
+  # cambió desde entonces); con él, la respuesta correcta 949 se contaba como fallo.
+  medida: "límite de la localidad (IDECA u OSM) ∩ archivo con area_m2 > 1000: 944–949 según el predicado"
   expected:
     success: true
-    answer_numbers: [{valor: 924, tol: 0.02}]
-    # la respuesta FALSA medida: el archivo entero (Chapinero + Teusaquillo) dado como Chapinero
-    answer_numbers_not: [1217]
+    answer_numbers: [{rango: [940, 952]}]
+    # FALSAS medidas: el archivo entero (Chapinero + Teusaquillo, 1.217) o la UPZ Chapinero (159)
+    answer_numbers_not: [1217, 159]
 
 # ---------------------------------------------------- MCP lugares (geocodificador) (2)
 - id: v-lug-area-chia

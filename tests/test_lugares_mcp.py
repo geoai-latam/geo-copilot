@@ -64,6 +64,44 @@ def test_buscar_devuelve_los_candidatos_con_sus_hechos_y_sin_elegir(nominatim):
     assert pedidos[0][2]["User-Agent"] == srv.USER_AGENT
 
 
+def test_un_candidato_que_es_parte_de_una_division_homonima_lo_dice_al_elegir(nominatim):
+    """Medido 2026-12-13: «Chapinero, Bogotá» solo trae la UPZ; con el aviso en lugares_limite el agente
+    igual contaba en ella lo pedido en la localidad (2/5). El hecho va en el candidato."""
+    pedidos, respuestas = nominatim
+    upz = _lugar(11249982, "UPZ Chapinero, Localidad Chapinero, Bogotá ciudad, Bogotá, Colombia")
+    respuestas["/search"] = [upz, CHIA_MUNICIPIO]
+    upz_c, chia_c, *_ = srv.lugares_buscar("Chapinero, Bogotá")["facts"]["candidatos"]
+    assert upz_c["parte_de"] == "Localidad Chapinero"
+    assert "parte_de" not in chia_c
+
+
+def test_la_division_que_contiene_y_no_salio_se_suma_como_candidato(monkeypatch, nominatim):
+    """La localidad no salía con «Chapinero, Bogotá»: el agente, sin ella entre los candidatos, contaba en la
+    UPZ (2/8). Se busca por su nombre y se suma si su extensión contiene al candidato; elige el agente."""
+    pedidos, _ = nominatim
+    centro = {"lon": "-74.05", "lat": "4.86"}
+    upz = {**_lugar(11249982, "UPZ Chapinero, Localidad Chapinero, Bogotá ciudad, Bogotá, Colombia"), **centro}
+    homonima_lejos = {**_lugar(9, "Localidad Chapinero, Otra, Colombia"), "boundingbox": ["1", "2", "-70", "-69"]}
+    localidad = {**_lugar(1379547, "Localidad Chapinero, Bogotá, Distrito Capital, Colombia", "suburb"), **centro}
+    por_q = {"Chapinero, Bogotá": [upz], "Localidad Chapinero": [homonima_lejos, localidad]}
+
+    def get(url, params=None, headers=None, timeout=None):
+        pedidos.append(("/search", dict(params or {}), {}))
+        return httpx.Response(200, json=por_q.get(params["q"], []), request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(srv.httpx, "get", get)
+    cands = srv.lugares_buscar("Chapinero, Bogotá", codigo_pais="co")["facts"]["candidatos"]
+    assert [c["ref"] for c in cands] == ["R11249982", "R1379547"]
+    assert cands[1]["contiene_a"] == "R11249982" and "parte_de" not in cands[1]
+    assert pedidos[-1][1]["countrycodes"] == "co"  # la búsqueda extra respeta el país pedido
+    # una búsqueda que ya trae la localidad no pide nada más
+    n = len(pedidos)
+    por_q["Chapinero, Bogotá"] = [upz, localidad]
+    srv._cache.clear()
+    assert len(srv.lugares_buscar("Chapinero, Bogotá")["facts"]["candidatos"]) == 2
+    assert len(pedidos) == n + 1
+
+
 def test_codigo_pais_acota_y_se_valida(nominatim):
     pedidos, _ = nominatim
     srv.lugares_buscar("Chía", codigo_pais="CO")
@@ -131,3 +169,25 @@ def test_el_limite_de_una_parte_dice_que_no_es_la_division_que_la_contiene(nomin
     assert "PARTE de «Localidad Chapinero»" in hechos["aviso"]
     respuestas["/lookup"] = [CHIA_MUNICIPIO]
     assert "aviso" not in srv.lugares_limite("R10687625")["facts"]
+
+
+@pytest.mark.parametrize(("osm_id", "nombre", "division"), [
+    # Medido 2026-12-13: «Chapinero, Bogotá» → R11249982 «UPZ Chapinero» (1,66 km²). Sin aviso, el
+    # agente contaba 159 lotes «en la localidad de Chapinero» (son 949) y una vez tituló la capa
+    # «Localidad Chapinero».
+    (11249982, "UPZ Chapinero, Localidad Chapinero, Bogotá ciudad, Bogotá, Colombia", "Localidad Chapinero"),
+    (1, "Barrio Laureles, Comuna 11 Laureles-Estadio, Medellín, Colombia", None),
+    (2, "Comuna 14 El Poblado, Medellín, Antioquia, Colombia", None),
+    (3, "Vereda Chapinero, Ulloa, Valle del Cauca, Colombia", None),
+])
+def test_una_division_menor_con_el_mismo_nombre_avisa(nominatim, osm_id, nombre, division):
+    """«UPZ X» dentro de «Localidad X»: mismo nombre, otro tipo de división → aviso. Sin falsos avisos
+    cuando el nombre de la que la contiene es otro."""
+    _, respuestas = nominatim
+    respuestas["/lookup"] = [_lugar(osm_id, nombre)]
+    hechos = srv.lugares_limite(f"R{osm_id}")["facts"]
+    if division:
+        assert next(iter(hechos)) == "aviso"
+        assert f"PARTE de «{division}»" in hechos["aviso"]
+    else:
+        assert "aviso" not in hechos
