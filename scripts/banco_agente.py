@@ -11,6 +11,7 @@ aprueba solo lo que en la interfaz aprobaría el usuario (HITL apagado) e imita 
 capa activa del mapa llega como datos externos (A4a).
     BANCO_CAPAS='[{"id": "...", "name": "...", "is_active": true, "data": {GeoJSON}}]'  capas del mapa
     BANCO_TRAZA=3000                                                                   largo de la traza
+    BANCO_RESPUESTA=6000                                                               largo de la respuesta
 """
 import asyncio
 import json
@@ -81,7 +82,7 @@ async def main():
             print("data:", json.dumps(r["data"], ensure_ascii=False, default=str)[:500])
         if r.get("error"):
             print("ERROR del turno:", str(r["error"])[:400])
-        print("RESPUESTA:", (r.get("final_response") or r.get("message") or "")[:900])
+        print("RESPUESTA:", (r.get("final_response") or r.get("message") or "")[:int(os.environ.get("BANCO_RESPUESTA", "900"))])
         historial += [{"role": "user", "content": q},
                       {"role": "assistant", "content": r.get("final_response") or r.get("message") or ""}]
         await asyncio.sleep(2)
