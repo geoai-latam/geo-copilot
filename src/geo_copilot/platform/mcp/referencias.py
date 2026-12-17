@@ -52,15 +52,12 @@ class _CapaDemasiadoGrande(Exception):
         self.n, self.maximo, self.bbox = n, maximo, bbox
 
 
-#: Navegador 2026-11-03 (Terrnova): con un lugar NOMBRADO («áreas protegidas en Chía») y el mapa vacío,
-#: las referencias listadas eran todas del mapa, y la única que podía dar un polígono era `dibujo`: el
-#: agente le pedía al usuario dibujarlo. El nombre ya es el DÓNDE; lo que falta es convertirlo en capa.
-#: Banco 2026-12-15 (demo Saravena): con COORDENADAS escritas («cerca del punto -71.869, 6.873») gpt-5.4 y
-#: mini pedían marcar el punto en el mapa: la regla solo hablaba de nombres. Las coordenadas también son el DÓNDE.
+#: Navegador 2026-11-03: con un lugar NOMBRADO («áreas protegidas en Chía») y el mapa vacío el agente pedía
+#: dibujarlo; el nombre ya es el DÓNDE. Igual las COORDENADAS escritas (banco 2026-12-15: pedía marcarlas).
 LUGAR_NOMBRADO = (
-    "Un lugar que el usuario NOMBRÓ (dirección, barrio, municipio) o cuyas COORDENADAS escribió (lon, lat) no "
-    "se le pide en el mapa: tráelo tú como capa con una herramienta que lo busque por su nombre o que acepte "
-    "lon/lat y devuelva geometría (su límite o su predio si se pide un área) y pasa esa capa."
+    "Un lugar que el usuario NOMBRÓ (dirección, barrio, municipio) o cuyas COORDENADAS escribió (lon, lat) no se le pide "
+    "en el mapa: tráelo tú como capa con una herramienta que lo busque por su nombre o que acepte lon/lat y devuelva "
+    "geometría (su límite o su predio si se pide un área) y pasa esa capa."
 )
 
 #: Las referencias que nombran algo DEL MAPA: si no resuelven, lo que falta está en el mapa (p. ej. `punto`
