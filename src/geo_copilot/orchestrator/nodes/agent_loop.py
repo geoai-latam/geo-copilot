@@ -175,7 +175,22 @@ def _conversacion_reciente(historial: list[dict] | None, query: str, *, turnos: 
     previos = [m for m in (historial or []) if m.get("role") in ("user", "assistant") and m.get("content")]
     if previos and previos[-1]["role"] == "user" and previos[-1]["content"] == query:
         previos = previos[:-1]  # el turno actual ya va como último mensaje
-    return [LLMMessage(role=m["role"], content=str(m["content"])[:1500]) for m in previos[-turnos:]]
+    return [LLMMessage(role=m["role"], content=_sin_recorte_mudo(str(m["content"]))) for m in previos[-turnos:]]
+
+
+#: caracteres de cada turno previo que ve el bucle. Antes 1500 a secas: en la demo del Eje Cafetero
+#: (2026-12-17) el ranking quedó tras el corte y «el primero del ranking» salió Pereira, no Dosquebradas.
+_MAX_TURNO_PREVIO = 8000
+
+
+def _sin_recorte_mudo(texto: str, tope: int = _MAX_TURNO_PREVIO) -> str:
+    """El turno entero si cabe; si no, su inicio y su FINAL (donde van conclusiones y rankings) con el
+    corte dicho, para que el modelo sepa que falta algo en vez de suponerlo."""
+    if len(texto) <= tope:
+        return texto
+    mitad = tope // 2
+    return (f"{texto[:mitad]}\n[… recortados {len(texto) - 2 * mitad} caracteres del medio de este turno …]\n"
+            f"{texto[-mitad:]}")
 
 
 def _bloques_de(response: Any, call_id: str) -> list[dict] | None:

@@ -127,3 +127,18 @@ async def test_el_bucle_react_ve_la_conversacion_reciente():
     assert roles == ["system", "user", "assistant", "user"], roles
     assert "enero o febrero" in mensajes[1].content
     assert mensajes[-1].content == "Inténtalo de nuevo"  # sin duplicar el turno actual
+
+
+def test_un_turno_previo_largo_conserva_su_final_y_dice_el_recorte():
+    """Eje Cafetero 2026-12-17: el ranking iba tras el carácter 1500 y el agente tomó a Pereira por el
+    primero. Un turno largo conserva su final (las conclusiones) y declara lo recortado."""
+    from geo_copilot.orchestrator.nodes import agent_loop
+
+    respuesta = "Tabla " + "x" * 9000 + " Ranking: 1) Dosquebradas"
+    historial = [{"role": "user", "content": "compara"}, {"role": "assistant", "content": respuesta}]
+    previos = agent_loop._conversacion_reciente(historial, "ahora el primero del ranking")
+    texto = previos[-1].content
+    assert texto.endswith("1) Dosquebradas") and texto.startswith("Tabla")
+    assert "recortados" in texto and len(texto) < 8200
+    corto = agent_loop._conversacion_reciente([{"role": "assistant", "content": "breve"}], "q")
+    assert corto[0].content == "breve"
